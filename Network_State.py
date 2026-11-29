@@ -31,23 +31,28 @@ class Network_State:
     """
     def __init__(self, config: ExperimentConfig, BigClass: "Big_Class") -> None:
         super().__init__()
+        Strctr = BigClass.Strctr
         self.initial_R: NDArray[np.float_] = np.asarray(config.State.R_vec_i, dtype=float).copy()
         self.t: int = 0  # number of calculated training updates
         self.p: NDArray[np.float_] = array([])  # pressure
         self.u: NDArray[np.float_] = array([])  # flow rate
-        self.f_cutoff: NDArray[np.float_] = np.zeros(BigClass.Strctr.NE, dtype=float)
-        self.thermal_current_noise: NDArray[np.float_] = np.zeros(BigClass.Strctr.NE, dtype=float)
-        self.thermal_voltage_noise: NDArray[np.float_] = np.zeros(BigClass.Strctr.NE, dtype=float)
-        self.delta_p: NDArray[np.float_] = np.zeros(BigClass.Strctr.NE, dtype=float)
-        self.p_adjoint: NDArray[np.float_] = array([])  # latest Adjoint_pressure state
-        self.u_adjoint: NDArray[np.float_] = array([])  # latest Adjoint_pressure edge flows
+        self.f_cutoff: NDArray[np.float_] = np.zeros(Strctr.NE, dtype=float)
+        self.thermal_current_noise: NDArray[np.float_] = np.zeros(Strctr.NE, dtype=float)
+        self.thermal_voltage_noise: NDArray[np.float_] = np.zeros(Strctr.NE, dtype=float)
+        self.delta_p: NDArray[np.float_] = np.zeros(Strctr.NE, dtype=float)
+
         # "measurement" modality
         self.inter_in_t: List[NDArray[np.float_]] = []  # pressure at intermediate nodes (not input/output) in time
         self.output_in_t: List[NDArray[np.float_]] = []  # pressure at outputs in time
         self.p_in_t: List[NDArray[np.float_]] = []  # measured pressures on all physical nodes in time
         self.extraOutput_in_t: List[NDArray[np.float_]] = []  # pressure at additional outputs, loss not calculated
         self.T_in_t: List[NDArray[np.float_]] = []  # NTC edge temperatures in time
-        Strctr = BigClass.Strctr
+
+        if BigClass.Sprvsr.training_scheme in {'Adjoint_current_noIn', 'Adjoint_pressure_noIn', 'Adjoint_pressure'}:
+            self.p_adjoint: NDArray[np.float_] = array([])  # latest pressures during adjoint pass
+            self.u_adjoint: NDArray[np.float_] = array([])  # latest edge flows during adjoint pass
+            self.p_adjoint_in_t: List[NDArray[np.float_]] = []  # measured pressures on all physical nodes in time during adjoint pass
+
         BigClass.Sprvsr.reset_training_history(Strctr)
         self.hysteresis: NDArray[np.float_] = np.zeros(Strctr.NE, dtype=float)
         self.Power_norm: float = 0.0
@@ -204,8 +209,7 @@ class Network_State:
             print('targets_mat', self.targets_mat)
 
     def solve_flow_given_modality(self, BigClass: "Big_Class", modality: str, control: Optional[str] = None,
-                                  noise_to_extra: Optional[bool] = False,
-                                  access_inters: Optional[bool] = False) -> None:
+                                  noise_to_extra: Optional[bool] = False, access_inters: Optional[bool] = False) -> None:
         """
         Calculates the constraint matrix Cstr, then solves the flow,
         using functions from functions.py and solve.py,
@@ -230,8 +234,6 @@ class Network_State:
         control = BigClass.Sprvsr.control if control is None else control
         if modality == "update" and BigClass.Sprvsr.training_scheme in {"clamp_outputs", "nudge_outputs"}:
             control = "pressure"  # Clamp voltages during update, including after current-controlled measurements.
-        if control not in {"pressure", "current"}:
-            raise ValueError(f"Unknown control type: {control}")
         if modality == "same_BCs":
             if not hasattr(self, "CstrTuple"):
                 raise ValueError("Cannot re-solve the flow before boundary conditions have been set")
@@ -277,8 +279,6 @@ class Network_State:
                     nodes_tuple += (BigClass.Strctr.inter_nodes_arr,)
                     nodeData_tuple += (self.inter,)
         elif modality == 'adjoint':
-            if BigClass.Sprvsr.training_scheme != 'Adjoint_pressure':
-                raise ValueError("The 'adjoint' modality is only used by training_scheme='Adjoint_pressure'")
             nodes_tuple = (np.array([], dtype=int),
                            np.array([], dtype=int),
                            BigClass.Strctr.ground_nodes_arr,
@@ -287,13 +287,13 @@ class Network_State:
             if control == "pressure":
                 nodeData_tuple = (np.array([], dtype=float),
                                   np.array([], dtype=float),
-                                  np.asarray(BigClass.Sprvsr.adjoint_output, dtype=float),
+                                  np.asarray(BigClass.Sprvsr.adjoint_injection, dtype=float),
                                   np.array([], dtype=float))
             else:
                 nodeData_tuple = (empty_values, empty_values)
                 nodes_tuple = (empty_nodes, empty_nodes, BigClass.Strctr.ground_nodes_arr)
                 node_sources = source_vector((BigClass.Strctr.output_nodes_arr,
-                                              np.asarray(BigClass.Sprvsr.adjoint_output, dtype=float)))
+                                              np.asarray(BigClass.Sprvsr.adjoint_injection, dtype=float)))
         elif modality == 'update':
             training_scheme = BigClass.Sprvsr.training_scheme
             no_input_schemes = {'Adjoint_current_noIn', 'Adjoint_pressure_noIn'}
@@ -366,6 +366,9 @@ class Network_State:
         if modality == 'adjoint':
             self.p_adjoint = self.p.copy()
             self.u_adjoint = self.u.copy()
+           
+            self.p_adjoint_in_t.append(copy.copy(self.p_adjoint[:BigClass.Strctr.NN].ravel()))
+
 
         # add to State class variables
         if modality in {'measure', 'measure_for_mean', 'measure_for_accuracy'}:
