@@ -423,7 +423,8 @@ class Supervisor:
     def update_input(self, BigClass: "Big_Class") -> None:
         """Calculate and record the next input boundary value in update modality."""
         R_update = BigClass.Variabs.R_update
-        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs'} or (self.training_scheme == 'grad_desc' and R_update == 'deltaR_NTC')
+        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs', 'DFA'} \
+                          or (self.training_scheme == 'grad_desc' and R_update == 'deltaR_NTC')
         loss = self.loss_in_t[-1]
         input_update = self.input_update_in_t[-1]
         input_drawn = self.input_drawn_in_t[-1]
@@ -465,8 +466,8 @@ class Supervisor:
     def update_extraInput(self, BigClass: "Big_Class") -> None:
         """Calculate and record the next extra-input boundary value in update modality."""
         R_update = BigClass.Variabs.R_update
-        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs'} or (self.training_scheme == 'grad_desc'
-                                                                                                 and R_update == 'deltaR_NTC')
+        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs', 'DFA'} \
+                          or (self.training_scheme == 'grad_desc' and R_update == 'deltaR_NTC')
         loss = self.loss_in_t[-1]
         extraInput_update = self.extraInput_update_in_t[-1]
         extraInput = self.extraInput_in_t[-1]
@@ -498,8 +499,8 @@ class Supervisor:
         """Calculate and record the next intermediate-node update value."""
         State = BigClass.State
         R_update = BigClass.Variabs.R_update
-        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs'} or (self.training_scheme == 'grad_desc'
-                                                                                                 and R_update == 'deltaR_NTC')
+        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs', 'DFA'} \
+                          or (self.training_scheme == 'grad_desc' and R_update == 'deltaR_NTC')
         loss = self.loss_in_t[-1]
         inter_update = self.inter_update_in_t[-1]
         inter = State.inter_in_t[-1]
@@ -530,8 +531,8 @@ class Supervisor:
         """Calculate and record the next output boundary value in update modality."""
         State = BigClass.State
         R_update = BigClass.Variabs.R_update
-        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs'} or (self.training_scheme == 'grad_desc'
-                                                                                                 and R_update == 'deltaR_NTC')
+        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs', 'DFA'} \
+                          or (self.training_scheme == 'grad_desc' and R_update == 'deltaR_NTC')
         loss = self.loss_in_t[-1]
         output_update = copy.copy(self.output_update_in_t[-1])
         if uses_update_vec or self.training_scheme in {'Adjoint_current_noIn', 'Adjoint_pressure_noIn'}:
@@ -572,8 +573,8 @@ class Supervisor:
         """Calculate and record the next extra-output boundary value in update modality."""
         State = BigClass.State
         R_update = BigClass.Variabs.R_update
-        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs'} or (self.training_scheme == 'grad_desc'
-                                                                                                 and R_update == 'deltaR_NTC')
+        uses_update_vec = self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'clamp_outputs', 'nudge_outputs', 'DFA'} \
+                          or (self.training_scheme == 'grad_desc' and R_update == 'deltaR_NTC')
         loss = self.loss_in_t[-1]
         extraOutput_update = copy.copy(self.extraOutput_update_in_t[-1])
         if self.control == "current" and uses_update_vec:
@@ -605,23 +606,8 @@ class Supervisor:
         in_nodes = copy.copy(Strctr.input_nodes_arr)
         out_nodes = copy.copy(Strctr.output_nodes_arr)
         ground_nodes = copy.copy(Strctr.ground_nodes_arr)
-        # if self.training_scheme == 'Adjoint_pressure':
-        #     Strctr = BigClass.Strctr
-        #     if not State.p_in_t or State.p_adjoint.size < Strctr.NN:
-        #         raise ValueError("Adjoint_pressure requires measurement and adjoint solves before calc_update_vals_vec")
-        #     forward_drop: NDArray[np.float_] = np.matmul(Strctr.DM, State.p_in_t[-1])
-        #     adjoint_drop: NDArray[np.float_] = np.matmul(Strctr.DM, State.p_adjoint[:Strctr.NN]).ravel()
-        #     self.adjoint_edge_update_vec: NDArray[np.float_] = forward_drop * adjoint_drop
-        #     update_vec = np.matmul(Strctr.DM_dagger, self.adjoint_edge_update_vec)
-        # elif self.training_scheme in {'Adjoint_current_noIn', 'Adjoint_pressure_noIn'}:
-        #     # For L = 1/2 ||y-y_des||^2, -dL/dy = y_des-y, which is
-        #     # exactly the sign convention used by self.loss. Alpha scales the
-        #     # imposed current or pressure and therefore the update magnitude.
-        #     # L_vec = np.zeros(BigClass.Strctr.NN)
-        #     # L_vec[out_nodes] = self.loss.ravel()
-        #     # update_vec = self.alpha * L_vec
         if self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'Adjoint_current_noIn', 
-                                    'Adjoint_pressure_noIn', 'Adjoint_pressure'}:  # edge-gradient-based update vectors
+                                    'Adjoint_pressure_noIn', 'Adjoint_pressure', 'DFA'}:  # edge-gradient-based update vectors
             Strctr = BigClass.Strctr_fict if self.control == "pressure" and BigClass.Strctr.Ninter > 0 else BigClass.Strctr
             grad_loss_over_batch = self.grad_loss_over_batch
             grad_loss_over_batch_norm = self.grad_loss_over_batch_norm
@@ -683,14 +669,7 @@ class Supervisor:
                 self.piecetal_local_current_map = local_current_map
                 self.piecetal_current_projection = local_current_projection
                 self.desired_update_Q = Up
-            elif self.training_scheme in {'BEASTAL_NTC', 'partial_loss_NTC', 'Adjoint_current_noIn', 'Adjoint_pressure_noIn', 'Adjoint_pressure'}:
-                # if len(self.loss_in_t) >= Strctr.Nin:  # Sep 12 average loss sign goes to ground
-                #     L_bar = np.mean(np.asarray(self.loss_in_t[-Strctr.Nin:], dtype=float), axis=0).ravel()  # Sep 12 average loss sign goes to ground
-                #     for output_idx, output_node in enumerate(Strctr.output_nodes_arr):  # Sep 12 average loss sign goes to ground
-                #         output_ground_edge = np.flatnonzero(((Strctr.EI == output_node) & np.isin(Strctr.EJ, Strctr.ground_nodes_arr)) | ((Strctr.EJ == output_node) & np.isin(Strctr.EI, Strctr.ground_nodes_arr)))  # Sep 12 average loss sign goes to ground
-                #         if output_ground_edge.size:  # Sep 12 average loss sign goes to ground
-                #             edge_idx = output_ground_edge[0]  # Sep 12 average loss sign goes to ground
-                #             self.grad_loss_vec[edge_idx] = -np.sign(L_bar[output_idx])*np.abs(self.grad_loss_vec[edge_idx])  # Sep 12 average loss sign goes to ground
+            elif self.training_scheme in {'BEASTAL_NTC', 'partial_loss_NTC', 'Adjoint_current_noIn', 'Adjoint_pressure_noIn', 'Adjoint_pressure', 'DFA'}:
                 if self.control == 'pressure':
                     previous_drop = np.matmul(Strctr.DM, self.update_vec)  # forestall inertia by Codex Sep11
                     # self.beta = previous_drop  # linear, doesn't work
@@ -701,6 +680,9 @@ class Supervisor:
                         T = State.T_in_t[-1]
                         temperature_excess = np.maximum(T - BigClass.Variabs.T_room, 0.0)
                         self.beta = BigClass.Strctr.G_T * temperature_excess / R
+                    elif self.training_scheme == 'DFA':
+                        temperature_excess = np.maximum(State.random_T - BigClass.Variabs.T_room, 0.0)
+                        self.beta = BigClass.Strctr.G_T * temperature_excess / State.random_R
                     else:  # WHAT IT ACTUALLY SHOULD BE
                         previous_current = np.matmul(Strctr.CM, self.update_vec)  # Approximate previous currents
                         self.beta =  previous_current**2  # this is the offset inserted into update vals
@@ -718,6 +700,11 @@ class Supervisor:
                         self.grad_loss_K = grad_loss_over_batch.copy()
                         dKdT = State.dKdT_from_R(BigClass, R, T)
                         Up_sqrd = BigClass.Strctr.C_T * (-self.alpha * grad_loss_over_batch) / (BigClass.Variabs.dt * dKdT) / R + self.beta
+                elif self.training_scheme == 'DFA':
+                    if BigClass.Variabs.grad_desc_use == "K":
+                        Up_sqrd = -self.alpha * Strctr.C_T * State.random_T**2 / (BigClass.Variabs.dt * Strctr.B) * grad_loss_over_batch + self.beta
+                    else:  # grad_desc_use == "R"
+                        Up_sqrd = self.alpha * Strctr.C_T * State.random_T**2 / (BigClass.Variabs.dt * Strctr.B * State.random_R**2) * grad_loss_over_batch + self.beta
                 else:  # WHAT IT ACTUALY SHOULD BE
                     gradient = grad_loss_over_batch_norm if self.normalize_loss else grad_loss_over_batch
                     gradient_sign = -1 if BigClass.Variabs.grad_desc_use == "K" else 1
@@ -767,17 +754,6 @@ class Supervisor:
                 update_vec = np.clip(update_vec, -self.Q_max, self.Q_max)  # clip max current
                 # update_vec = np.clip(update_vec, 0, self.Q_max)  # zero what's below zero
         if self.control == "current":
-            # # demean - omit later!
-            # update_nodes = np.concatenate((Strctr.input_nodes_arr, Strctr.output_nodes_arr))
-            # update_size = np.linalg.norm(update_vec[update_nodes])
-
-            # update_vec[update_nodes] -= np.mean(update_vec[update_nodes])
-            # demeaned_size = np.linalg.norm(update_vec[update_nodes])
-
-            # if demeaned_size > 0:
-            #     update_vec[update_nodes] *= update_size / demeaned_size
-
-            # leave this
             self.update_source_vec = update_vec.copy()
 
         self.update_vec = copy.copy(update_vec)
@@ -814,7 +790,6 @@ class Supervisor:
             Strctr = BigClass.Strctr_fict if BigClass.Strctr.Ninter > 0 else BigClass.Strctr
             p = np.concatenate([State.p[in_nodes], State.p[out_nodes], State.p[ground_nodes]])
             grad_loss_vec = matrix_functions.grad_loss_FC(Strctr.NE, p, Strctr.DM, out_nodes, Strctr.ground_nodes_arr, self.loss)
-
         else:  # current controlled
             Strctr = BigClass.Strctr  # BEASTAL
             if self.cheat_know_R_in_grad_loss:  # CHEATING - you don't really know R/K for grad
@@ -822,15 +797,17 @@ class Supervisor:
             else:  # WHAT IT ACTUALLY SHOULD BE
                 # Strctr.build_current_injection(Strctr.R_25)  # BEASTAL, only calculated once before loop
                 pass
-            p = State.p[:Strctr.NN]
+            p = np.zeros(Strctr.NN, dtype=float)  # Node voltages; ground remains zero.
+            p[in_nodes] = State.p[in_nodes].ravel()
+            p[out_nodes] = State.p[out_nodes].ravel()
+            if Strctr.Ninter > 0:
+                p[Strctr.inter_nodes_arr] = (np.mean(p[in_nodes]) + np.mean(p[out_nodes])) / 2  # Hidden-layer midpoint estimate.
             loss_for_gradient = np.asarray(self.loss, dtype=float).copy()
             if self.training_scheme == 'PIECETAL_NTC':
                 pair_index = sample_index
                 chosen_output_index = pair_index % Strctr.Nout
                 loss_for_gradient[..., np.arange(Strctr.Nout) != chosen_output_index] = 0.0
-
-            if self.training_scheme in ['Adjoint_current_noIn', 'Adjoint_pressure_noIn', 'Adjoint_pressure']:
-                
+            if self.training_scheme in ['Adjoint_current_noIn', 'Adjoint_pressure_noIn', 'Adjoint_pressure']:  
                 if self.cheat_know_R_in_grad_loss:  # CHEATING - you don't really know R/K for grad
                     p_adjoint_obs = State.p_adjoint_in_t[-1].copy()
                     p_obs = State.p_in_t[-1].copy()
@@ -842,14 +819,18 @@ class Supervisor:
                 grad_loss_vec = (Strctr.DM @ p_adjoint_obs) * (Strctr.DM @ p_obs)
             else:
                 if self.cheat_know_R_in_grad_loss:  # CHEATING - you don't really know R/K for grad
-                    grad_loss_vec = matrix_functions.grad_loss_current(Strctr.NE, p, Strctr.DM, out_nodes, Strctr.ground_nodes_arr,
-                                                                    loss_for_gradient, 1/BigClass.State.R_in_t[-1],
-                                                                    parameter=BigClass.Variabs.grad_desc_use,
-                                                                    type="partial" if self.training_scheme == 'partial_loss_NTC' else "full")
+                    grad_loss_vec = matrix_functions.grad_loss_current(p, Strctr.DM, out_nodes, Strctr.ground_nodes_arr,
+                                                                       loss_for_gradient, 1/BigClass.State.R_in_t[-1],
+                                                                       parameter=BigClass.Variabs.grad_desc_use,
+                                                                       type="partial" if self.training_scheme == 'partial_loss_NTC' else "full")
+                elif self.training_scheme == "DFA":
+                    grad_loss_vec = matrix_functions.grad_loss_current(p, Strctr.DM, out_nodes, Strctr.ground_nodes_arr,
+                                                                                           loss_for_gradient, 1/State.random_R, parameter=BigClass.Variabs.grad_desc_use,
+                                                                                           type="partial" if self.training_scheme == 'partial_loss_NTC' else "full")
                 else:  # WHAT IT SHOULD ACTUALLY BE
-                    grad_loss_vec = matrix_functions.grad_loss_current(Strctr.NE, p, Strctr.DM, out_nodes, Strctr.ground_nodes_arr,
-                                                                    loss_for_gradient, 1/Strctr.R_25, parameter=BigClass.Variabs.grad_desc_use,
-                                                                    type="partial" if self.training_scheme == 'partial_loss_NTC' else "full")
+                    grad_loss_vec = matrix_functions.grad_loss_current(p, Strctr.DM, out_nodes, Strctr.ground_nodes_arr,
+                                                                       loss_for_gradient, 1/Strctr.R_25, parameter=BigClass.Variabs.grad_desc_use,
+                                                                       type="partial" if self.training_scheme == 'partial_loss_NTC' else "full")
         if Strctr.frozen_ground:
             grad_loss_vec[Strctr.ground_edges] = 0
         self.grad_loss_vec = grad_loss_vec

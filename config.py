@@ -119,6 +119,7 @@ class SupervisorConfig:
             training_scheme: str = "BEASTAL_NTC"
         elif control == "current":
             training_scheme: str = "BEASTAL_NTC"
+            # training_scheme: str = "DFA"
             # training_scheme: str = "clamp_outputs"
             # training_scheme: str = "nudge_outputs"
             # training_scheme: str = "partial_loss_NTC"
@@ -215,6 +216,7 @@ class SupervisorConfig:
     # normalize: float = 1-1/6
     random_state_M: int = 43
     random_state: int = 53
+    DFA_seed: int = 42
 
 # -----------------------------
 # Chain State parameters

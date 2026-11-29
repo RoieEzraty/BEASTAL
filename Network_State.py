@@ -52,6 +52,18 @@ class Network_State:
             self.p_adjoint: NDArray[np.float_] = array([])  # latest pressures during adjoint pass
             self.u_adjoint: NDArray[np.float_] = array([])  # latest edge flows during adjoint pass
             self.p_adjoint_in_t: List[NDArray[np.float_]] = []  # measured pressures on all physical nodes in time during adjoint pass
+        elif BigClass.Sprvsr.training_scheme in {"DFA"}:
+            rng_DFA = np.random.default_rng(seed=config.Sprvsr.DFA_seed)
+            if BigClass.Variabs.R_update == "deltaR_NTC":
+                initial_temperature = BigClass.Sprvsr.initial_T
+                maximal_temperature = BigClass.Sprvsr.T_max
+                half_range = (maximal_temperature - initial_temperature)/2
+                self.random_T = rng_DFA.normal(loc=initial_temperature + half_range, scale=half_range, size=(BigClass.Strctr.NE))
+                self.random_T = np.clip(self.random_T, initial_temperature, maximal_temperature)
+                self.random_R = self.R_from_T(BigClass, self.random_T)
+            else:  # user speficied initial resistances
+                self.random_R = rng_DFA.normal(loc=1.0, scale=1.0, size=(BigClass.Strctr.NE))
+                self.random_R = np.clip(self.random_R, 0, 100)
 
         BigClass.Sprvsr.reset_training_history(Strctr)
         self.hysteresis: NDArray[np.float_] = np.zeros(Strctr.NE, dtype=float)

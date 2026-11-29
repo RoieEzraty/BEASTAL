@@ -619,7 +619,7 @@ def grad_loss_FC(NE: int, p: NDArray[np.float_], DM: NDArray[np.int_], output_no
     return grad_loss_vec
 
 
-def grad_loss_current(NE: int, p: NDArray[np.float_], DM: NDArray[np.int_], output_nodes_arr: NDArray[np.int_],
+def grad_loss_current(p: NDArray[np.float_], DM: NDArray[np.int_], output_nodes_arr: NDArray[np.int_],
                       ground_nodes_arr: NDArray[np.int_], loss: NDArray[np.float_], conductances: NDArray[np.float_],
                       parameter: str = "R", type: str = "full") -> NDArray[np.float_]:
     """Compute the edge-parameter loss gradient for a current-controlled linear network.
@@ -645,7 +645,8 @@ def grad_loss_current(NE: int, p: NDArray[np.float_], DM: NDArray[np.int_], outp
         laplacian = DM_free.T @ (conductances[:, None] * DM_free)
         # Mathematically equivalent to np.linalg.inv(laplacian) @ partial_loss[free_nodes].
         adjoint = np.linalg.solve(laplacian, partial_loss[free_nodes])
-        grad_conductance = 2 * (DM_free @ adjoint) * (DM @ node_pressures) / Nout
+        # grad_conductance = 2 * (DM_free @ adjoint) * (DM @ node_pressures) / Nout  # works good but cheating, this was used until 2026Nov29
+        grad_conductance = 2 * (DM_free @ adjoint) * (DM @ node_pressures) / Nout  # works good but cheating, this was used until 2026Nov29
     elif type == "partial":
         grad_conductance = 2 * (DM_free @ partial_loss[free_nodes]) / Nout
     if parameter == "K":

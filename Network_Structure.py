@@ -122,21 +122,18 @@ class Network_Structure:
     def build_inverse_incidence(self) -> None:
         self.DM_dagger: NDArray[np.float_] = matrix_functions.inverse_incidence(self.DM)
 
-    def build_current_injection(self, R_vec: NDArray[np.float_] | None = None) -> None:
+    def build_current_injection(self, R_vec: NDArray[np.float_]) -> None:
         """Build maps between balanced node-current injections and edge currents.
 
         ``CM`` maps node currents to edge currents for supplied reference or instantaneous edge resistances. Omitting ``R_vec`` retains
         the previous unit-resistance behavior. ``CM_dagger`` maps a desired edge-current vector to the least-squares
         balanced node-current command that produces its conductance-weighted projection onto the physical flow space.
         """
-        if R_vec is None:  # BEASTAL
-            conductances = np.ones(self.NE, dtype=float)
-        else:  # fixed reference resistances for BEASTAL, or instantaneous resistances when known
-            resistances = np.asarray(R_vec, dtype=float).reshape(-1)
-            if resistances.size != self.NE:
-                raise ValueError(f"R_vec has {resistances.size} entries; expected NE={self.NE}")
-            if np.any(resistances <= 0) or not np.all(np.isfinite(resistances)):
-                raise ValueError("R_vec must contain finite positive resistances")
-            conductances = 1.0 / resistances
+        resistances = np.asarray(R_vec, dtype=float).reshape(-1)
+        if resistances.size != self.NE:
+            raise ValueError(f"R_vec has {resistances.size} entries; expected NE={self.NE}")
+        if np.any(resistances <= 0) or not np.all(np.isfinite(resistances)):
+            raise ValueError("R_vec must contain finite positive resistances")
+        conductances = 1.0 / resistances
         self.CM, self.CM_dagger = matrix_functions.current_injection(self.DM, conductances)
 
