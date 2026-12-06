@@ -32,7 +32,7 @@ class StructureConfig:
     # net_type: str = "PC"
     net_height: int = 16
     net_length: int = 16
-    Nin: int = 2
+    Nin: int = 3
     Nout: int = 3
     Ninter: int = 0
     in_nodes: NDArray[np.int_] = field(default_factory=lambda: np.array([], dtype=np.int_))
@@ -65,6 +65,7 @@ class VariablesConfig:
     C: float = 1e-18  # [F] parasitic capacitance, for Johnson-Nyquist thermal noise
     # B: float = 4100  # [K]
     # R_25: float = 1000.0 # [Ohm] Resistance at 25°C
+    # # ROIE GET BACK To B57421V2102H062
     # NTC_type: str = "104BH102HT1"  # NTC resistor type
     # NTC_type: str = "103EH101HT1"  # NTC resistor type
     # NTC_type: str = "NTCG103JF103FT1A"  # NTC resistor type
@@ -78,7 +79,7 @@ class VariablesConfig:
     noise_to_B: float = 0.0  # [K]
     noise_to_R_25: float = 0.0  # [Ohm]
     # dt_upper: float = 0.04  # [s] waiting time at the beginning of training
-    dt_upper: float = 0.01  # [s] waiting time at the beginning of training
+    dt_upper: float = 0.01 # [s] waiting time at the beginning of training
     dt_lower: float = 0.01  # [s] waiting time at the end of training
     # dt_upper: float = 100.0
     # dt_lower: float = 10  # [s] waiting time at the end of training
@@ -132,7 +133,7 @@ class SupervisorConfig:
     # training_scheme: str = "Adjoint_pressure_noIn"
     # training_scheme: str = "Adjoint_current_noIn"
     # training_scheme: str = "Adjoint_pressure"
-    batch_size: int = 1
+    batch_size: int = 2
     iterations: int = 2400  # training steps
 
     # CHEATINGS
@@ -142,6 +143,7 @@ class SupervisorConfig:
 
     # NTC specific
     cap_Q: bool = True
+    # # ROIE GET BACK TO 100C
     T_max: float = 373.15  # 100C
     
     if R_UPDATE in ["deltaR_NTC", "grad_desc"]:
@@ -154,19 +156,21 @@ class SupervisorConfig:
                     alpha = 1.0 * 1000.0**2
                 else:  # GRAD_DESC_USE == "K"
                     # alpha = 2.0 / 1000
-                    alpha = 2.0 / 1000
+                    alpha = 0.02 / 1000
             else:
                 # alpha = 0.02 # deltaR_NTC
                 if GRAD_DESC_USE == "R":
                     alpha = 1.0 * 1000.0**2
                 else:  # GRAD_DESC_USE == "K"
+                    # # ROIE GET BACK TO 0.8/1000
                     alpha = 1.0 / 1000
+                    # alpha = 0.1 / 1000
                     # alpha = 20.0 / 1000
                     # alpha = 0.02  # deltaR_NTC
         beta = 0  # added inside the update rule for constant shift
         # initial_T = 1.00 * VariablesConfig.T_room + 50
         # initial_T = 1.00 * VariablesConfig.T_room + 0
-        initial_T = 1.02 * VariablesConfig.T_room + 0
+        initial_T = 1.01 * VariablesConfig.T_room + 0
     elif training_scheme == "BEASTAL":
         if control == "current":
             alpha: float = 15.0  # deltaR_propto_deltap
@@ -196,8 +200,8 @@ class SupervisorConfig:
     # anneal_dt: bool = True
     # anneal_stay_sample: bool = True
     anneal_stay_sample: bool = False
-    # T_annealing: float = 0.25
-    T_annealing: float = 0.75
+    # T_annealing: float = 0.75
+    T_annealing: float = 0.095
     include_Power: bool = False
     access_interNodes: bool = False
     noise_to_extra: bool = False
@@ -209,17 +213,18 @@ class SupervisorConfig:
 
     # M_values: NDArray[np.float_] = field(default_factory=lambda: np.array([2 / 4, 1 / 4, 0.1, 0.35, 0.75, 0.04]))
     # M_type: str = "random"  # "random" or "teacher_net"; explicit M_values override this choice
+    # # ROIE GET BACK TO TEACHER
     M_type: str = "teacher_net"  # "random" or "teacher_net"; explicit M_values override this choice
     M_values: NDArray[np.float_] | None = None
     normalize_M: bool = True
     normalize: float = 0.75
     # normalize: float = 1-1/6
-    random_state_M: int = 43
+    random_state_M: int = 45
     random_state: int = 53
     DFA_seed: int = 42
 
 # -----------------------------
-# Chain State parameters
+# State parameters
 # -----------------------------
 
 @dataclass(frozen=True)

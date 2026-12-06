@@ -76,7 +76,7 @@ class Supervisor:
         self.T_max: float = Sprvsr.T_max
         if Variabs.R_update == "deltaR_NTC":
             self.initial_T: float = Sprvsr.initial_T
-            self.beta: float = Sprvsr.beta
+            self.beta: NDArray[np.float_] = np.full(Strctr.NE, Sprvsr.beta, dtype=float)
             self.dt_in_t: NDArray[np.float_] = Variabs.dt_upper * np.ones(self.iterations)
         self.loss_fn = functions.loss_fn_2samples if self.use_p_tag else functions.loss_fn_1sample
         self.lam: float = -80.0**-1
@@ -105,6 +105,7 @@ class Supervisor:
         self.extraInput_in_t: List[NDArray[np.float_]] = []
         self.desired_in_t: List[NDArray[np.float_]] = []
         self.loss_in_t: List[NDArray[np.float_]] = []
+        self.loss_test_in_t: List[NDArray[np.float_]] = []
         self.loss_scalar_in_t: NDArray[np.float_] = np.array([], dtype=float)
         self.loss_scalar_in_t_over_batch: List[float] = []
         self.input_update_in_t: List[NDArray[np.float_]] = [np.ones(Strctr.Nin)]
@@ -199,21 +200,24 @@ class Supervisor:
         random_state = config.Sprvsr.random_state
         if self.task_type == "Regression":
             np.random.seed(random_state)
+            self.dataset_alternating = np.eye(Strctr.Nin)
             if Variabs.R_update == "beads":
                 self.dataset = np.ones((self.iterations*self.batch_size, Strctr.Nin))
             elif self.dataset_type == "alternating ones":
-                self.dataset = np.tile(np.eye(Strctr.Nin), (int(self.iterations*self.batch_size / Strctr.Nin), 1))
+                self.dataset = np.tile(self.dataset_alternating, (int(self.iterations*self.batch_size / Strctr.Nin), 1))
             else:
                 self.dataset = np.random.uniform(0.0, 2.0, size=(self.iterations*self.batch_size, Strctr.Nin))
 
             if Variabs.R_update in {'deltaR_NTC', 'grad_desc'} and self.control == 'current':
                 self.dataset = self.dataset/ np.max(self.dataset) * Variabs.maximal_current
+                self.dataset_alternating = self.dataset_alternating * Variabs.maximal_current
 
             self.targets = self.dataset @ self.M.T
+            self.targets_alternating = self.dataset_alternating @ self.M.T
             self.X_train = copy.copy(self.dataset)
             self.y_train = copy.copy(self.targets)
-            self.X_test = copy.copy(self.dataset)
-            self.y_test = copy.copy(self.targets)
+            self.X_test = copy.copy(self.dataset_alternating)
+            self.y_test = copy.copy(self.targets_alternating)
             return
 
         if self.task_type != "Iris_classification":
@@ -278,7 +282,7 @@ class Supervisor:
         if State.t < self.iterations:
             self.stay_sample_in_t[State.t] = self.stay_sample
 
-    def calc_loss(self, State: "Network_State") -> None:
+    def calc_loss(self, State: "Network_State", dataset: Optional[str] = 'training') -> None:
         """Calculate and record task loss for the recent measurement.
 
         Parameters
@@ -299,6 +303,9 @@ class Supervisor:
                                 where ``Power_norm`` is total network power divided by the mean squared input. 
         Loss normalizations are applied in ``calc_loss_scalar``.
         """
+        if dataset == 'test':
+            self.loss_test_in_t.append(functions.loss_fn_1sample(State.output, State.desired))
+            return
         if self.use_p_tag:
             if self.include_Power:
                 self.loss = functions.loss_fn_2samples(State.output, State.output_in_t[-2], State.desired, self.desired_in_t[-2],
@@ -315,6 +322,28 @@ class Supervisor:
 
         if not self.supress_prints:
             print('loss=', self.loss)
+
+    def calculate_test_loss(self, BigClass: "Big_Class") -> tuple[float, float]:
+        """Record one test pass and return normalized MSE mean and population std across test inputs.
+
+        Regression uses all alternating-one inputs, scaled to maximal_current
+        for current-controlled NTC/GD runs. Squared prediction errors are averaged
+        over outputs and divided by the mean squared test target. Test residuals
+        are appended to loss_test_in_t. A copied state and the measure_test
+        modality preserve training state, histories, resistances, and RNG state;
+        test evaluation excludes thermal noise and training power penalties.
+        """
+        comparison = copy.copy(BigClass)
+        State = copy.copy(BigClass.State)
+        comparison.add_State(State)
+        State.extraInput = self.extraInput_update_in_t[0].copy()
+        for i in range(len(self.X_test)):
+            State.draw_input_and_desired(self, i, modality='measure_test')
+            State.solve_flow_given_modality(comparison, 'measure_test')
+            self.calc_loss(State, dataset='test')
+        desired = self.y_test @ State.targets_mat if self.task_type == 'Iris_classification' else self.y_test
+        losses = np.mean(np.square(self.loss_test_in_t[-len(self.X_test):]), axis=(1, 2)) / np.mean(np.square(desired))
+        return float(np.mean(losses)), float(np.std(losses))
 
     def calc_loss_scalar(self, State: "Network_State", Strctr: "Network_Structure", sample_count: int = 16) -> None:
         """Calculate and store normalized scalar loss history.
@@ -680,9 +709,9 @@ class Supervisor:
                         T = State.T_in_t[-1]
                         temperature_excess = np.maximum(T - BigClass.Variabs.T_room, 0.0)
                         self.beta = BigClass.Strctr.G_T * temperature_excess / R
-                    elif self.training_scheme == 'DFA':
-                        temperature_excess = np.maximum(State.random_T - BigClass.Variabs.T_room, 0.0)
-                        self.beta = BigClass.Strctr.G_T * temperature_excess / State.random_R
+                    # elif self.training_scheme == 'DFA':
+                    #     temperature_excess = np.maximum(State.random_T - BigClass.Variabs.T_room, 0.0)
+                    #     self.beta = BigClass.Strctr.G_T * temperature_excess / State.random_R
                     else:  # WHAT IT ACTUALLY SHOULD BE
                         previous_current = np.matmul(Strctr.CM, self.update_vec)  # Approximate previous currents
                         self.beta =  previous_current**2  # this is the offset inserted into update vals

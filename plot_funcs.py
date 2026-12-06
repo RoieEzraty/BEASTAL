@@ -7,6 +7,7 @@ import matplotlib.image as mpimg
 import matplotlib.animation as animation
 
 import copy
+from os import PathLike
 
 from typing import Tuple, List, Dict, Any, Optional, cast
 from typing import TYPE_CHECKING
@@ -15,10 +16,11 @@ from brokenaxes import brokenaxes
 from matplotlib.patches import FancyArrowPatch
 from matplotlib.offsetbox import OffsetImage, AnnotationBbox
 from matplotlib.lines import Line2D
-from matplotlib.colors import LogNorm
+from matplotlib.colors import LogNorm, LinearSegmentedColormap
 
-import colors
+import colors, file_funcs
 import statistical_analysis as statistics
+
 
 if TYPE_CHECKING:
     from Big_Class import Big_Class
@@ -108,8 +110,8 @@ def plot_importants(BigClass: "Big_Class", include_network: Optional[bool] = Fal
     ax1.set_xlabel('t')
 
     # Update modality
-    update_lines = ax2.plot(BigClass.Sprvsr.output_update_in_t[1:], alpha=0.5)
-    update_lines += ax2.plot(BigClass.Sprvsr.input_update_in_t[1:], alpha=0.5)
+    update_lines = ax2.plot(BigClass.Sprvsr.output_update_in_t[1:], color=colors_lst[2], alpha=0.5)
+    update_lines += ax2.plot(BigClass.Sprvsr.input_update_in_t[1:], color=colors_lst[1], alpha=0.5)
     if BigClass.Sprvsr.access_interNodes:
         ax2.plot(BigClass.Sprvsr.inter_update_in_t[1:])
     for line in update_lines:
@@ -142,7 +144,6 @@ def plot_importants(BigClass: "Big_Class", include_network: Optional[bool] = Fal
                              node_labels=node_labels,
                              R_reordered=BigClass.NET.R_reordered,
                              u_reordered=BigClass.NET.u_reordered,
-                             p_reordered=BigClass.NET.p_reordered,
                              ax=ax4,  # Pass the subplot axis
                              show=False)
         else:
@@ -178,7 +179,7 @@ def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class",
                      R_reordered: NDArray[np.float_] = np.array([]),
                      u_reordered: NDArray[np.float_] = np.array([]),
                      p_reordered: NDArray[np.float_] = np.array([]), ax: Optional[plt.Axes] = None,
-                     show: bool = True) -> None:
+                     add_ground: bool = True, show: bool = True) -> None:
     """
     Plots the structure (nodes and edges) of networkx NET
     Arrows represent flow direction, arrow width = flow magnitude, color = relative R (minimum to maximum spans the colormap).
@@ -192,6 +193,7 @@ def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class",
     u_reordered - array of values used to determine edge widths and flow direction
     p_reordered - array of values used to determine node colors
     ax          - optional axes on which to draw the network
+    add_ground  - boolean of whether to add a symbol at each ground node
     show        - boolean of whether to display the plot immediately
 
     output:
@@ -223,10 +225,10 @@ def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class",
         node_colors = []
         for node in NET.nodes:
             if node in BigClass.Strctr.input_nodes_arr:
-                node_colors.append(colors_lst[0])
+                node_colors.append(red)
             elif node in BigClass.Strctr.output_nodes_arr:
-                node_colors.append(colors_lst[1])
-            elif node == BigClass.Strctr.NN-1:
+                node_colors.append(colors_lst[3])
+            elif node in BigClass.Strctr.ground_nodes_arr:
                 node_colors.append("black")
             else:
                 node_colors.append("gray")  # Optional: default color for unclassified nodes
@@ -242,6 +244,10 @@ def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class",
     # Draw labels (if enabled)
     if node_labels:
         nx.draw_networkx_labels(NET, pos=pos_lattice, font_size=16, font_color='white', ax=ax)
+
+    if add_ground:
+        for node in BigClass.Strctr.ground_nodes_arr:
+            add_ground_symbol(ax, pos_lattice, node)
 
     # Show the plot
     if show:
@@ -268,6 +274,43 @@ def plot_cosine_similarity(t: NDArray[np.int_], cosine_similarity: NDArray[np.fl
         else:
             fig_name = "cosine_sim.png"
         fig.savefig(fig_name, dpi=300, bbox_inches='tight')
+    plt.show()
+
+
+def plot_compare_runs_and_options(options: List[str], run_names: List[str], file_paths: List[str | PathLike[str]],
+                                  run_labels: Optional[List[str]] = None, option_labels: Optional[List[str]] = None) -> None:
+    """Compare deterministic initial (dashed) and final (points) test MSE, with one color per option.
+
+    options and file_paths correspond in order, with one exported comparison
+    CSV per option. run_names selects and orders CSV rows; run_labels optionally
+    supplies display names such as GD, NTC, and BEASTAL. No live runs are needed.
+    Final MSE points below the y-axis range are shown at its lower limit.
+    Up to four options use fixed palette colors; five or more sample an interpolated colormap.
+    """
+    fig, ax = plt.subplots(figsize=(9, 5))
+    run_indices = np.arange(len(run_names))
+    option_colors = colors_lst[:4]
+    if len(options) >= 5:
+        option_cmap = LinearSegmentedColormap.from_list('options', colors_lst[:4])
+        option_colors = option_cmap(np.linspace(0, 1, len(options)))
+    for j, (option, file_path) in enumerate(zip(options, file_paths, strict=True)):
+        comparison = file_funcs.import_performance_afo_option(file_path).loc[run_names]
+        color = option_colors[j]
+        positions = run_indices
+        if j == 0:
+            ax.plot(positions, comparison['initial_MSE'], '--', color=color, alpha=0.5, label=f'initial')
+        ax.errorbar(positions, comparison['final_MSE'], yerr=comparison['final_MSE_std'], fmt='o', color=color,
+                    capsize=4, label=option if option_labels is None else option_labels[j])
+    ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1), fontsize=10)
+    ax.set_xticks(run_indices, labels=run_names if run_labels is None else run_labels)
+    ax.tick_params(axis='x', labelrotation=90)
+    ax.set_ylabel(r'final $\bar{\mathcal{L}}$')
+    ax.set_yscale('log')
+    ax.set_ylim([1e-3, 3e-1])
+    for errorbar in ax.containers:
+        line = errorbar.lines[0]
+        line.set_ydata(np.maximum(line.get_ydata(), ax.get_ylim()[0]))
+    plt.tight_layout()
     plt.show()
 
 
@@ -529,6 +572,33 @@ def plot_accuracy(t_final: int, t_for_accuracy: NDArray[np.int_],
 
 # # APPENDICES
 
+# Add a ground symbol beside a node in network structure
+def add_ground_symbol(ax, pos, node_index):
+    """
+    Add a ground symbol offset to the right and below the node at pos[node_index],
+    connected with two lines: one right, then one down.
+    """
+    x, y = pos[node_index]
+    x_offset = 0.25  # shift right
+    y_offset = -0.25  # shift down
+
+    corner_x = x + x_offset
+    corner_y = y
+
+    ground_x = corner_x
+    ground_y = y + y_offset
+
+    # Horizontal line right
+    ax.add_line(Line2D([x, corner_x], [y, corner_y], color='black', linewidth=2))
+    # Vertical line down
+    ax.add_line(Line2D([corner_x, ground_x], [corner_y, ground_y + 2.5*0.045], color='black', linewidth=2))
+
+    # Add ground symbol: 3 horizontal lines decreasing in width
+    for i, width in enumerate([0.06, 0.12, 0.18]):
+        ax.add_line(Line2D([ground_x - width / 2, ground_x + width / 2],
+                           [ground_y + i * 0.045, ground_y + i * 0.045],
+                           color='black', linewidth=1.5))
+
 
 def comparison_hidden_layers(Nin1_Nout7_Ninter0_lin: np.ndarray, Nin1_Nout7_Ninter7_lin: np.ndarray,
                              Nin1_Nout7_Ninter0_nonlin: np.ndarray, Nin1_Nout7_Ninter7_nonlin: np.ndarray,
@@ -764,11 +834,11 @@ def set_thicker_spines(ax: plt.Axes, linewidth: float = 2.0) -> None:
 # Add a ground symbol beside a node in network structure
 def add_ground_symbol(ax, pos, node_index):
     """
-    Add a ground symbol offset to the left and below the node at pos[node_index],
-    connected with two lines: one left, then one down.
+    Add a ground symbol offset to the right and below the node at pos[node_index],
+    connected with two lines: one right, then one down.
     """
     x, y = pos[node_index]
-    x_offset = -0.25  # shift left
+    x_offset = 0.25  # shift right
     y_offset = -0.25  # shift down
 
     corner_x = x + x_offset
@@ -777,7 +847,7 @@ def add_ground_symbol(ax, pos, node_index):
     ground_x = corner_x
     ground_y = y + y_offset
 
-    # Horizontal line left
+    # Horizontal line right
     ax.add_line(Line2D([x, corner_x], [y, corner_y], color='black', linewidth=2))
     # Vertical line down
     ax.add_line(Line2D([corner_x, ground_x], [corner_y, ground_y + 2.5*0.045], color='black', linewidth=2))

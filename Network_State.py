@@ -145,7 +145,7 @@ class Network_State:
         desired: np.ndarray sized [Nout,], desired output defined by the task M*p_input
         """
         # draw  input from train or test sets
-        if modality == 'measure_for_accuracy':
+        if modality in {'measure_for_accuracy', 'measure_test'}:
             self.input_drawn: NDArray[np.float_] = copy.copy(Sprvsr.X_test[i % np.shape(Sprvsr.X_test)[0]])
         else:
             self.input_drawn = copy.copy(Sprvsr.X_train[i % np.shape(Sprvsr.X_train)[0]])
@@ -160,17 +160,17 @@ class Network_State:
 
         # calculate desired output from train or test sets
         if Sprvsr.task_type == 'Iris_classification':
-            if modality == 'measure_for_accuracy':
+            if modality in {'measure_for_accuracy', 'measure_test'}:
                 self.desired: NDArray[np.float_] = \
                     np.matmul(Sprvsr.y_test[i % np.shape(Sprvsr.X_test)[0]], self.targets_mat)
             else:
                 self.desired = \
                     np.matmul(Sprvsr.y_train[i % np.shape(Sprvsr.X_train)[0]], self.targets_mat)
         else:
-            self.desired = Sprvsr.y_train[i % np.shape(Sprvsr.X_train)[0]]
+            self.desired = Sprvsr.y_test[i % len(Sprvsr.X_test)] if modality in {'measure_for_accuracy', 'measure_test'} else Sprvsr.y_train[i % len(Sprvsr.X_train)]
 
         # append to arrays in time
-        if modality == 'measure_for_accuracy':  # don't add to time vector if this is accuracy calculation
+        if modality in {'measure_for_accuracy', 'measure_test'}:  # don't add test measurements to training histories
             pass
         else:
             Sprvsr.input_drawn_in_t.append(self.input_drawn)
@@ -232,6 +232,7 @@ class Network_State:
         modality - string stating the modality type: "measure" for no constraint on outputs
                                                      "measure_for_mean" for outputs of mean of Iris class
                                                      "measure_for_accuracy" for outputs of mean of Iris class
+                                                     "measure_test" for deterministic evaluation without noise or training-history writes
                                                      "adjoint" for the current-driven intermediate state
                                                      "update" for the resistance-evolving boundary conditions
                                                      "same_BCs" to re-solve with the latest constraint matrix
@@ -273,7 +274,7 @@ class Network_State:
         nodes_tuple: functions.NodeArrays
         nodeData_tuple: functions.NodeDataArrays
         node_sources: Optional[NDArray[np.float_]] = None
-        if modality in {'measure', 'measure_for_mean', 'measure_for_accuracy'}:
+        if modality in {'measure', 'measure_for_mean', 'measure_for_accuracy', 'measure_test'}:
             if control == "pressure" and noise_to_extra:
                 nodes_tuple = (BigClass.Strctr.input_nodes_arr, BigClass.Strctr.extraInput_nodes_arr,
                                BigClass.Strctr.ground_nodes_arr, BigClass.Strctr.inter_nodes_arr)
@@ -374,7 +375,8 @@ class Network_State:
         self.K_vec = matrix_functions.K_from_R(self.R_in_t[-1])  # calculate conductivities
 
         self.p, self.u = solve.solve_flow(BigClass.Strctr, self.CstrTuple, self.K_vec)
-        self.add_thermal_noise(BigClass)
+        if modality != 'measure_test':
+            self.add_thermal_noise(BigClass)
         if modality == 'adjoint':
             self.p_adjoint = self.p.copy()
             self.u_adjoint = self.u.copy()
@@ -383,7 +385,7 @@ class Network_State:
 
 
         # add to State class variables
-        if modality in {'measure', 'measure_for_mean', 'measure_for_accuracy'}:
+        if modality in {'measure', 'measure_for_mean', 'measure_for_accuracy', 'measure_test'}:
             self.inter = copy.copy(self.p[BigClass.Strctr.inter_nodes_arr].ravel())
             self.output: NDArray[np.float_] = copy.copy(self.p[BigClass.Strctr.output_nodes_arr].ravel())
             self.extraOutput = copy.copy(self.p[BigClass.Strctr.extraOutput_nodes_arr].ravel())
