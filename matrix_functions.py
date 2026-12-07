@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 def build_input_output_and_ground(Nin: int, Nout: int, in_nodes: NDArray[np.int_] = array([]),
                                   out_nodes: NDArray[np.int_] = array([]), add_ground=True, net_type="FC", seed=42,
                                   net_height: int = 0, net_len: int = 0, extraNin: int = 0, Ninter: int = 0,
-                                  extraNout: int = 0) -> Tuple[NDArray[np.int_], NDArray[np.int_], NDArray[np.int_],
+                                  extraNout: int = 0, input_output_type: str = "corners") -> Tuple[NDArray[np.int_], NDArray[np.int_], NDArray[np.int_],
                                                                NDArray[np.int_], NDArray[np.int_], NDArray[np.int_]]:
     """
     build_input_output_and_ground builds the input and output pairs and ground node values as arrays
@@ -47,6 +47,7 @@ def build_input_output_and_ground(Nin: int, Nout: int, in_nodes: NDArray[np.int_
     extranNin  - int, number of extra input nodes (of which loss is not calculated)
     Ninter     - int, number of nodes that are between input and output, floating
     extraNout  - int, number of extra output nodes (of which loss is not calculated)
+    input_output_type - beads terminal placement: "corners" (one cell inset) or seeded "random" cell centers
 
     outputs:
     input_nodes_arr  - array of all input nodes in task
@@ -93,16 +94,25 @@ def build_input_output_and_ground(Nin: int, Nout: int, in_nodes: NDArray[np.int_
         else:  # don't add a ground node where p=0
             ground_nodes_arr = array([], dtype=np.int_)
     elif net_type == "beads":
-        row = 1
-        input_nodes_arr = array([(row*net_height+(row+1))*5-1])
-        extraInputs_nodes_arr = array([], dtype=np.int_)
-        inter_nodes_arr = array([], dtype=np.int_)
-        if add_ground:
-            ground_nodes_arr = array([(net_height*(net_len-row)-row)*5-1])
+        if input_output_type == "corners":
+            if Nin + extraNin + Ninter + Nout + extraNout + int(add_ground) > 4:
+                raise ValueError('Bead corners support at most four terminals; use input_output_type="random" for more.')
+            row, col = min(1, (net_height - 1) // 2), min(1, (net_len - 1) // 2)
+            cells = array([row * net_len + col, row * net_len + net_len - col - 1,
+                           (net_height - row - 1) * net_len + col, (net_height - row - 1) * net_len + net_len - col - 1])
+            pool = 5 * cells + 4
+        elif input_output_type == "random":
+            pool = np.random.default_rng(seed).permutation(5 * np.arange(net_height * net_len) + 4)
         else:
-            ground_nodes_arr = array([], dtype=np.int_)
-        extraOutput_nodes_arr = array([], dtype=np.int_)
-        output_nodes_arr = array([((row+1)*net_height-row)*5-1])
+            raise ValueError(f"Unknown bead input/output placement: {input_output_type}")
+        pool = pool[~np.isin(pool, np.concatenate((in_nodes, out_nodes)))]
+        ground_nodes_arr = pool[-1:].copy() if add_ground else array([], dtype=int)
+        available = iter(pool[:-1] if add_ground else pool)
+        input_nodes_arr = in_nodes.astype(int).copy() if in_nodes.size else array([next(available) for _ in range(Nin)], dtype=int)
+        extraInputs_nodes_arr = array([next(available) for _ in range(extraNin)], dtype=int)
+        inter_nodes_arr = array([next(available) for _ in range(Ninter)], dtype=int)
+        output_nodes_arr = out_nodes.astype(int).copy() if out_nodes.size else array([next(available) for _ in range(Nout)], dtype=int)
+        extraOutput_nodes_arr = array([next(available) for _ in range(extraNout)], dtype=int)
     else:  # network is Fully Connected ("FC")
         # input nodes
         input_nodes_arr = array([i for i in range(Nin)])  # input nodes are first ones named
@@ -427,24 +437,49 @@ def build_incidence_beads(Strctr: "Network_Structure") -> Tuple[NDArray[np.int_]
     EIlst: List[int] = []
     EJlst: List[int] = []
 
+
+    # # CODEX STYLE
+    # # The cells individually
+    # for i in range(Strctr.net_height*Strctr.net_len):
+    #     for j in range(4):
+    #         EIlst.append(5*i+j)
+    #         EJlst.append(5*i+4)
+
+    # # Connecting them
+    # for i in range(Strctr.net_height-1):
+    #     for j in range(Strctr.net_height-1):
+    #         EIlst.append(5*i*Strctr.net_height + 5*j + 2)
+    #         EJlst.append(5*i*Strctr.net_height + 5*j + 5)
+    #         EIlst.append(5*i*Strctr.net_height + 5*j + 3)
+    #         EJlst.append(5*(i+1)*Strctr.net_height + 5*j + 1)
+    #     EIlst.append(5*(i+1)*Strctr.net_height - 2)
+    #     EJlst.append(5*(i+2)*Strctr.net_height - 4)
+    # for j in range(Strctr.net_height-1):
+    #     EIlst.append(5*(Strctr.net_height-1)*Strctr.net_len + 5*j + 2)
+    #     EJlst.append(5*(Strctr.net_height-1)*Strctr.net_len + 5*j + 5)
+
+    # ROIE STYLE
     # The cells individually
-    for i in range(Strctr.net_height*Strctr.net_len):
+    a = Strctr.net_height
+    for i in range(a*a):
         for j in range(4):
             EIlst.append(5*i+j)
             EJlst.append(5*i+4)
 
     # Connecting them
-    for i in range(Strctr.net_height-1):
-        for j in range(Strctr.net_height-1):
-            EIlst.append(5*i*Strctr.net_height + 5*j + 2)
-            EJlst.append(5*i*Strctr.net_height + 5*j + 5)
-            EIlst.append(5*i*Strctr.net_height + 5*j + 3)
-            EJlst.append(5*(i+1)*Strctr.net_height + 5*j + 1)
-        EIlst.append(5*(i+1)*Strctr.net_height - 2)
-        EJlst.append(5*(i+2)*Strctr.net_height - 4)
-    for j in range(Strctr.net_height-1):
-        EIlst.append(5*(Strctr.net_height-1)*Strctr.net_len + 5*j + 2)
-        EJlst.append(5*(Strctr.net_height-1)*Strctr.net_len + 5*j + 5)
+    for i in range(a-1):
+        for j in range(a-1):
+            EIlst.append(5*i*a + 5*j + 2)
+            EJlst.append(5*i*a + 5*j + 5)
+            EIlst.append(5*i*a + 5*j + 3)
+            EJlst.append(5*(i+1)*a + 5*j + 1)
+        EIlst.append(5*(i+1)*a - 2)
+        EJlst.append(5*(i+2)*a - 4)
+    for j in range(a-1):
+        EIlst.append(5*(a-1)*a + 5*j + 2)
+        EJlst.append(5*(a-1)*a + 5*j + 5)
+
+    # # continue from here
 
     EI: NDArray[np.int_] = array(EIlst)
     EJ: NDArray[np.int_] = array(EJlst)
@@ -571,6 +606,9 @@ def effective_conductance_from_pressure_drop(delta_p: NDArray[np.float_], K_vec:
     return K_eff
 
 
+# ========================
+# Grads
+# ========================
 def grad_loss_FC(NE: int, p: NDArray[np.float_], DM: NDArray[np.int_], output_nodes_arr: NDArray[np.int_],
                  ground_nodes_arr: NDArray[np.int_], loss: NDArray[np.float_]) -> NDArray[np.float_]:
 
@@ -615,7 +653,7 @@ def grad_loss_FC(NE: int, p: NDArray[np.float_], DM: NDArray[np.int_], output_no
             y_i = p[np.where(DM[idx] == -1)]
             loss_i = loss[0][output_idx[0]]
         grad_loss_ij = -(y_i-x_j)*loss_i  # loss w.r.t Resistances has a minus sign.
-        grad_loss_vec[idx] = grad_loss_ij
+        grad_loss_vec[idx] = np.asarray(grad_loss_ij).item()
     return grad_loss_vec
 
 
@@ -655,7 +693,9 @@ def grad_loss_current(p: NDArray[np.float_], DM: NDArray[np.int_], output_nodes_
         return -(conductances**2) * grad_conductance
     raise ValueError(f"Unknown gradient parameter: {parameter}")
 
-
+# ========================
+# CM, DM
+# ========================
 def current_injection(DM: NDArray[np.int_], conductances: NDArray[np.float_]) -> Tuple[NDArray[np.float_], NDArray[np.float_]]:
     laplacian_dagger = np.linalg.pinv(DM.T @ (conductances[:, None] * DM))
     CM: NDArray[np.float_] = conductances[:, None] * DM @ laplacian_dagger
@@ -663,6 +703,9 @@ def current_injection(DM: NDArray[np.int_], conductances: NDArray[np.float_]) ->
     CM_dagger[np.abs(CM_dagger) < 1e-9] = 0
     return CM, CM_dagger
 
+# ========================
+# Laplacian
+# ========================
 
 def inverse_laplacian(DM: NDArray[np.int_], conductances: NDArray[np.float_],
                       ground_nodes: NDArray[np.int_] | None = None) -> NDArray[np.float_]:
@@ -682,109 +725,136 @@ def inverse_laplacian(DM: NDArray[np.int_], conductances: NDArray[np.float_],
     return inverse_L
 
 
+# ==================
+# Mathematical Extractions
+# =================
 def M_from_inverse_L(inverse_L: NDArray[np.float_], input_nodes: NDArray[np.int_], output_nodes: NDArray[np.int_]) -> NDArray[np.float_]:
     """Extract the current-input to voltage-output task matrix from a grounded inverse Laplacian."""
     return inverse_L[np.ix_(output_nodes, input_nodes)].copy()
 
 
-def ChangeRFromFlow(BigClass: "Big_Class", R_max, R_min, R_change_scheme='beads_pressure',
-                    allowed_cells=[], beta=0.0):
+# ==================
+# Beads
+# ==================
+def move_beads(u: NDArray[np.float_], R: NDArray[np.float_], p_thresh: float | NDArray[np.float_], R_max: float,
+               R_min: float, Ncells: int, R_change_scheme: str = 'beads_pressure', allowed_cells: List[int] | Tuple[int, ...] | NDArray[np.int_] = (),
+               beta: float = 0.0, R_backg: NDArray[np.float_] | None = None) -> NDArray[np.float_]:
+    """Block the strongest outgoing arm when an occupied arm, or a centered bead, is driven above threshold.
+
+    Preserve the former pressure/current threshold modes, restricted cells, random outgoing ties, sink-cell
+    reset, optional background resistances, and current-squared rule. Connector edges never receive beads.
     """
-    Change conductivities of full network given velocities - for beads network only
-    Dividing the network into cells and changing the K's cell by cell
+    if R_change_scheme == 'propto_current_squared':
+        return R + beta * u**2 / np.mean(u**2) * (R_max - R) / R_max
+    result = R.copy()
+    background = np.full_like(R, R_min) if R_backg is None else R_backg
+    thresholds = np.broadcast_to(p_thresh, R.shape)
+    for cell in range(Ncells):
+        if R_change_scheme in {'beads_p_lower_l_half', 'beads_p_upper_l_half'} and cell not in allowed_cells:
+            continue
+        arms = slice(4*cell, 4*(cell+1))
+        current, resistance, threshold = u[arms], R[arms], thresholds[arms]
+        if R_change_scheme in {'beads_pressure', 'beads_p_lower_l_half', 'beads_p_upper_l_half'}:
+            incoming = current * np.where(current > 0, R_min, resistance) > threshold
+        elif R_change_scheme == 'beads_u':
+            incoming = current > threshold / R_min
+        else:
+            raise ValueError(f"Unknown bead resistance-change scheme: {R_change_scheme}")
+        outgoing = np.flatnonzero(current == np.min(current))
+        if np.min(current) > 0:  # all flow enters a sink: bead remains in the center
+            result[arms] = background[arms]
+        elif np.min(current) < 0:
+            receiving = rand.choice(outgoing)
+            if np.any(incoming) and (np.all(resistance < R_max) or np.any((resistance == R_max) & incoming)):
+                result[arms] = background[arms]
+                result[4*cell + receiving] = R_max
+    return result
+
+
+def ChangeKFromFlow(u, thresh, K, K_backg, K_change_scheme='marbles_u', K_max=1, K_min=0.5, beta=0.0):
+    """
+    Change conductivities of full network given velocities
+    This is done by dividing the network into cells
+    and changing the K's cell by cell
 
     input:
-    BigClass - class instance including the user variables (Variabs), network structure (Strctr) and networkx (NET)
-           and network state (State) class instances
-           I will not go into everything used from there to save space here.
-    R_max           - float, value of maximal resistance
-    R_min           - float, value of minimal resistance
-    R_change_scheme - str, scheme for how to change conductivities due to u or p. default='beads_pressure'
-    allowed_cells   - np.array of ints denoting the cells whose K's are allowed to change
+    u               - [NEdges, 1] array of flow through edges
+    thresh          - threshold of velocity that moves the marble and changes K, float
+    K               - [NEdges] 2D cubic np.array of conductivities
+    K_backg         - [NEdges] 2D cubic np.array of background conductivities, as if no marbles
+    NGrid           - number of cells at each side of the network
+    K_change_scheme - str, scheme for how to change conductivities due to u or p. default='marbles'
+    K_max           - float, value of maximal conductivity, default=1
+    K_min           - float, value of minimal conductivity, default=0.5
     beta            - float, vaule for conductivity change proportional to velocity squared, default=0.0
-
+    
     output:
-    R_nxt - [NEdges] 1D  np.array of resistances for next iteration
+    K_nxt - [NEdges] 2D cubic np.array of conductivities for next iteration
     """
-    u = BigClass.State.u  # flow velocity
-    thresh = BigClass.Variabs.p_thresh  # threshold pressure to move bead
-    R = BigClass.State.R_in_t[-1]
-    R_nxt = copy.copy(R)
-    R_backg = BigClass.State.R_backg  # default resistance configuration for all network
+    K_nxt = copy.copy(K)
 
-    if R_change_scheme == 'propto_current_squared':  # resistances (1/conductances) are proportional to Q^2
-        u_sqrd_mean = np.mean(u**2)
-        R_nxt = R + beta * u ** 2 / u_sqrd_mean * (R_max - R) / R_max
-    # if conductances change due to delta p or Q
-    elif R_change_scheme in ['beads_u', 'beads_pressure', 'beads_p_lower_l_half', 'beads_p_upper_l_half']:
-        NCells = int(len(R_nxt)/4)  # total number of cells in network
-        for i in range(NCells):  # change R's in every cell separately
-            # skip update of the R's in that cell since it is not at lower left half of domain
-            if (R_change_scheme in ['beads_p_lower_l_half', 'beads_p_upper_l_half']) and i not in allowed_cells:
-                print(f'cell #{i} skipped')
-                pass
-            else:  # update R's cell by cell
-                u_sub = u[4*i:4*(i+1)]  # velocities at particular cell
-                R_sub = R[4*i:4*(i+1)]  # conductivities at particular cell
-                if isinstance(thresh, np.ndarray):
-                    thresh_sub = thresh[4*i:4*(i+1)]
-                else:
-                    thresh_sub = copy.copy(thresh)
-                R_backg_sub = R_backg[4*i:4*(i+1)]  # background resistances at particular cell
-                # change R's at particular cell
-                R_sub_nxt = ChangeRFromFlow_singleCell(u_sub, thresh_sub, R_sub, R_backg_sub, R_max, R_min,
-                                                       R_change_scheme)
-                R_nxt[4*i:4*(i+1)] = R_sub_nxt  # put them in the right place at R_nxt
-    return R_nxt
+    # NCells = NGrid*NGrid  # total number of cells in network
+    NCells = int(len(K_nxt)/4)  # total number of cells in network
+    for i in range(NCells):  # change K's in every cell separately
+        u_sub = u[4*i:4*(i+1)]  # velocities at particular cell
+        K_sub = K[4*i:4*(i+1)]  # conductivities at particular cell
+        if type(thresh) == np.ndarray:
+            thresh_sub = thresh[4*i:4*(i+1)]
+        else:
+            thresh_sub = copy.copy(thresh)
+        K_backg_sub = K_backg[4*i:4*(i+1)]  # background conductivities at particular cell
+        # change K's at particular cell
+        K_sub_nxt = ChangeKFromFlow_singleCell(u_sub, thresh_sub, K_sub, K_backg_sub, K_max, K_min, K_change_scheme)
+        K_nxt[4*i:4*(i+1)] = K_sub_nxt  # put them in the right place at K_nxt
+    return K_nxt
 
 
-def ChangeRFromFlow_singleCell(u, p_thresh, R, R_backg, R_max, R_min, R_change_scheme):
+def ChangeKFromFlow_singleCell(u, thresh, K, K_backg, K_max, K_min, K_change_scheme):
     """
     Change conductivities of cell as a 2D cubic np.array sized 4
     u and K are sub vectors and matrices w/4 elements representing 4 edges of single cell
 
     input:
     u               - 1D np.array of flow through cell edges, 4 elements
-    thresh          - threshold of velocity that moves the bead and changes K, float
-    R               - [2, 2] 2D cubic np.array of conductivities
-    R_backg         - [2, 2] 2D cubic np.array of background conductivities, as if no beads
-    R_max           - value of maximal conductivity
-    R_min           - value of minimal conductivity
-    R_change_scheme - str, scheme for how to change conductivities due to u or p. default='beads_pressure'
+    thresh          - threshold of velocity that moves the marble and changes K, float
+    K               - [2, 2] 2D cubic np.array of conductivities
+    K_backg         - [2, 2] 2D cubic np.array of background conductivities, as if no marbles
+    K_max           - value of maximal conductivity
+    K_min           - value of minimal conductivity
+    K_change_scheme - str, scheme for how to change conductivities due to u or p. default='marbles_pressure'
 
     output:
-    R_nxt - 2D cubic array of conductivities with 4 elements on diag for next iteration
+    K_nxt - 2D cubic array of conductivities with 4 elements on diag for next iteration
     """
 
-    # if beads move due to pressure difference delta_p
-    if R_change_scheme in ['beads_pressure', 'beads_p_lower_l_half', 'beads_p_upper_l_half']:
-        delta_p = u * R  # pressure difference at edge
-        # all indices where u enters the cell at delta_p greater than threshold to move bead
-        u_in_ind = np.where(delta_p > p_thresh)[0]
-        u_out_ind = np.where(u == min(u.T))[0]  # indices if minimal flow, possibly exiting the cell
-    elif R_change_scheme == 'beads_u':  # beads move due to flow u
-        u_thresh = p_thresh / R_min
-        # all indices where u enters the cell at velocity greater than threshold to move bead
-        u_in_ind = np.where(u > u_thresh)[0]
-        u_out_ind = np.where(u == min(u.T))[0]  # indices if minimal flow, possibly exiting the cell
-    else:
-        raise ValueError(f"Unknown bead resistance-change scheme: {R_change_scheme}")
+    if K_change_scheme == 'marbles_pressure':  # marbles move due to pressure difference delta_p
+        delta_p = u / K  # pressure difference at edge
+        p_thresh = thresh / K_max  # pressure difference threshold to move marble
+        u_in_ind = np.where(delta_p>p_thresh)[0]  # all indices where u enters the cell at velocity 
+                                                  # greater than threshold to move marble
+        u_out_ind = np.where(u==min(u.T))[0]  # indices if minimal flow, possibly exiting the cell
+    elif K_change_scheme == 'marbles_u':  # marbles move due to flow u
+        u_in_ind = np.where(u>thresh)[0]  # all indices where u enters the cell at velocity 
+                                          # greater than threshold to move marble
+        u_out_ind = np.where(u==min(u.T))[0]  # indices if minimal flow, possibly exiting the cell
 
-    R_nxt = copy.copy(R_backg)
-    # no flow exits the cell, it is a ground, don't put bead inside, else
-    if not all(u[u_out_ind] > 0):  # normal cell, not ground
-        # if two edges have exactly the same output flow, choose random one
-        pick_u_out = [rand.choice(u_out_ind)]
-        # check if there is flow inwards in edge where bead is at. then it has to move
-        cond1 = len(list(set(np.where(R == R_max)[0]) & set(u_in_ind))) > 0
-        cond2 = all(R < R_max)  # bead is in middle of cell (happens only at first simulation iteration)
-        cond3 = len(u_in_ind) != 0  # inflow too weak to move bead
-        # if flow moves bead from edge (1st cond) / middle (2nd cond), put lowest R there
-        if (cond1 or cond2) and cond3:
-            R_nxt[pick_u_out] = R_max
-        else:  # flow does not change conductivity
-            R_nxt = copy.copy(R)
-    return R_nxt
+    K_nxt = copy.copy(K)
+    # no flow exits the cell, it is a ground, don't put marble inside, else
+    if np.min(u) < 0:  # an arm must carry outward flow to receive the bead
+    #     continue
+    # else:  # normal cell, not ground
+        pick_u_out = [rand.choice(u_out_ind)]  # if two edges have exactly the same output flow,
+                                                                   # choose random one
+        # check if there is flow inwards in edge where marble is at. then it has to move
+        cond1 = len(list(set(np.where(K==K_min)[0]) & set(u_in_ind)))>0  
+        # cond2 = all(K == K_max)  # marble is in middle of cell (happens only at first simulation iteration)
+        cond2 = all(K > K_min)  # marble is in middle of cell (happens only at first simulation iteration)
+        cond3 = len(u_in_ind) != 0  # inflow too weak to move marble
+        if (cond1 or cond2) and cond3:  # if flow moves marble from edge (1st cond) or middle (2nd cond), put lowest K there
+        # if np.where(K==K_min)[0] == u_in or all(K == K_max):
+            K_nxt = copy.copy(K_backg)
+            K_nxt[pick_u_out] = K_min 
+    return K_nxt
 
 
 def ConstraintMatrix(NodeData, Nodes, GroundNodes, NN, EI, EJ,

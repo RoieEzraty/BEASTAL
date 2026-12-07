@@ -27,6 +27,7 @@ class User_Variables:
         self.reset_thresh_b: float = 1e4
         self.reset_thresh_s: float = -1e4
         self.k_B: float = Variabs.k_B
+        self.add_thermal_noise: bool = Variabs.add_thermal_noise
         self.C: float = Variabs.C
         self.T_room: float = Variabs.T_room
 
@@ -54,6 +55,7 @@ class User_Variables:
         self.dR_step: float = Variabs.dR_step
 
         self.p_thresh: float = 0.1
+        self.u_thresh: float = 0.1
         self.bc_noise: float = 0.0
 
 class NTC:

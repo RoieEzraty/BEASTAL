@@ -12,9 +12,10 @@ from numpy.typing import NDArray
 # Relevant to all
 # -----------------------------
 
-R_UPDATE = "deltaR_NTC"
+# R_UPDATE = "deltaR_NTC"
 # R_UPDATE = "deltaR_propto_dp_nonlin"
 # R_UPDATE = "deltaR_propto_dp"
+R_UPDATE = "beads"
 # R_UPDATE = "grad_desc"
 
 GRAD_DESC_USE: str = 'K'  # caluclate GD through conductances K
@@ -28,18 +29,20 @@ GRAD_DESC_USE: str = 'K'  # caluclate GD through conductances K
 class StructureConfig:
     """Network topology and boundary-node configuration."""
 
-    net_type: str = "FC"
+    # net_type: str = "FC"
+    net_type: str = "beads"
     # net_type: str = "PC"
-    net_height: int = 16
-    net_length: int = 16
-    Nin: int = 3
-    Nout: int = 3
+    net_height: int = 9
+    net_length: int = 9
+    Nin: int = 1
+    Nout: int = 2
     Ninter: int = 0
     in_nodes: NDArray[np.int_] = field(default_factory=lambda: np.array([], dtype=np.int_))
     out_nodes: NDArray[np.int_] = field(default_factory=lambda: np.array([], dtype=np.int_))
     add_ground: bool = True
     frozen_ground: bool = False
     rand_seed: int = 35
+    input_output_type: str = "corners"  # beads: "corners" or "random" cell-center terminals
 
 # -----------------------------
 # User Variables
@@ -62,6 +65,7 @@ class VariablesConfig:
     k_B: float = 1.380649e-23  # Boltzmann constant [J/K] for Johnson-Nyquist thermal noise
     # f_cutoff: float = 300e6  # [Hz] cutoff frequency due to parasitic capacitance, for Johnson-Nyquist thermal noise
     # f_cutoff: float = 0  # [Hz] cutoff frequency due to parasitic capacitance, for Johnson-Nyquist thermal noise
+    add_thermal_noise: bool = True  # add Johnson-Nyquist thermal noise to the edge currents
     C: float = 1e-18  # [F] parasitic capacitance, for Johnson-Nyquist thermal noise
     # B: float = 4100  # [K]
     # R_25: float = 1000.0 # [Ohm] Resistance at 25°C
@@ -110,14 +114,15 @@ class NetworkxNetConfig:
 class SupervisorConfig:
     """Dataset and training-loop configuration."""
 
-    control: str = "current"  # "pressure" or "current" controlled
-    # control: str = "pressure"  # "pressure" or "current" controlled
+    # control: str = "current"  # "pressure" or "current" controlled
+    control: str = "pressure"  # "pressure" or "current" controlled
     task_type: str = "Regression"
-    # dataset_type: str = "alternating ones"
-    dataset_type: str = "random uniform"
+    dataset_type: str = "alternating ones"
+    # dataset_type: str = "random uniform"
     if R_UPDATE == "deltaR_NTC":
         if control == "pressure":
-            training_scheme: str = "BEASTAL_NTC"
+            # training_scheme: str = "BEASTAL_NTC"
+            training_scheme: str = "BEASTAL"
         elif control == "current":
             training_scheme: str = "BEASTAL_NTC"
             # training_scheme: str = "DFA"
@@ -133,8 +138,8 @@ class SupervisorConfig:
     # training_scheme: str = "Adjoint_pressure_noIn"
     # training_scheme: str = "Adjoint_current_noIn"
     # training_scheme: str = "Adjoint_pressure"
-    batch_size: int = 2
-    iterations: int = 2400  # training steps
+    batch_size: int = 1
+    iterations: int = 8  # training steps
 
     # CHEATINGS
     cheat_know_R_in_evolution: bool = False  # FALSE for BEASTAL, TRUE for grad_desc
@@ -173,9 +178,9 @@ class SupervisorConfig:
         initial_T = 1.01 * VariablesConfig.T_room + 0
     elif training_scheme == "BEASTAL":
         if control == "current":
-            alpha: float = 15.0  # deltaR_propto_deltap
+            alpha: float = 1.0  # deltaR_propto_deltap
         else:
-            alpha: float = 0.028  # deltaR_propto_deltap
+            alpha: float = 0.75  # deltaR_propto_deltap
     elif training_scheme == "Adjoint_current_noIn":
         alpha: float = 0.08   # Adjoint
     
@@ -190,12 +195,12 @@ class SupervisorConfig:
     #     "deltaR_propto_dp_nonlin",
     #     "deltaR_propto_dp_nonlin_decay",
     # }
-    normalize_loss = True
-    # normalize_loss = False
+    # normalize_loss = True
+    normalize_loss = False
     supress_prints: bool = True
     measure_accuracy_every: int = 15
-    anneal_alpha: bool = True
-    # anneal_alpha: bool = False
+    # anneal_alpha: bool = True
+    anneal_alpha: bool = False
     anneal_dt: bool = False
     # anneal_dt: bool = True
     # anneal_stay_sample: bool = True
@@ -207,16 +212,18 @@ class SupervisorConfig:
     noise_to_extra: bool = False
     loss_type: str = "MSE"
     print_every: int = iterations
-    calculate_cosine_sim: bool = True
-    calculate_every: int = int(iterations/80)
+    calculate_cosine_sim: bool = R_UPDATE != "beads"
+    calculate_every: int = int(iterations/10) if iterations > 10 else 1
     plot_every: int = calculate_every
 
     # M_values: NDArray[np.float_] = field(default_factory=lambda: np.array([2 / 4, 1 / 4, 0.1, 0.35, 0.75, 0.04]))
-    # M_type: str = "random"  # "random" or "teacher_net"; explicit M_values override this choice
+    M_type: str = "random"  # "random" or "teacher_net"; explicit M_values override this choice
     # # ROIE GET BACK TO TEACHER
-    M_type: str = "teacher_net"  # "random" or "teacher_net"; explicit M_values override this choice
-    M_values: NDArray[np.float_] | None = None
-    normalize_M: bool = True
+    # M_type: str = "teacher_net"  # "random" or "teacher_net"; explicit M_values override this choice
+    # M_values: NDArray[np.float_] | None = None
+    M_values: NDArray[np.float_] | None = field(default_factory=lambda: np.array([0.3, 0.6]))
+    normalize_M: bool = False
+    # normalize_M: bool = True
     normalize: float = 0.75
     # normalize: float = 1-1/6
     random_state_M: int = 45

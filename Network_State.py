@@ -1,6 +1,7 @@
 from __future__ import annotations
 import numpy as np
 import copy
+from dataclasses import replace
 
 from typing import Tuple, List
 from numpy import array, zeros
@@ -65,7 +66,15 @@ class Network_State:
                 self.random_R = rng_DFA.normal(loc=1.0, scale=1.0, size=(BigClass.Strctr.NE))
                 self.random_R = np.clip(self.random_R, 0, 100)
 
-        BigClass.Sprvsr.reset_training_history(Strctr)
+        if Strctr.net_type == 'beads' and BigClass.Sprvsr.control == 'pressure':
+            from Network_Structure import Network_Structure
+            fict_config = replace(config, Strctr=replace(config.Strctr, net_type='FC', Ninter=0))
+            fict_structure = Network_Structure(fict_config)
+            fict_structure.build_incidence()
+            fict_structure.build_inverse_incidence()
+            BigClass.add_Strctr_fict(fict_structure)
+        Strctr_FC = BigClass.Strctr_fict if Strctr.net_type == 'beads' and BigClass.Sprvsr.control == 'pressure' else Strctr
+        BigClass.Sprvsr.reset_training_history(Strctr, Strctr_FC=Strctr_FC)
         self.hysteresis: NDArray[np.float_] = np.zeros(Strctr.NE, dtype=float)
         self.Power_norm: float = 0.0
         self.Power_norm_in_t: List[float] = []  # Power dissipation in whole network, normalized by inputs
@@ -83,6 +92,7 @@ class Network_State:
 
         For the NTC rule, all edges start at the resistance corresponding to
         ``initial_temperature`` below; supplied resistance and noise are ignored.
+        Beads start at the cell centers, with R_min on every edge; supplied resistance and noise are ignored.
         """
         if BigClass.Variabs.R_update == "deltaR_NTC":
             BigClass.Variabs.dt = BigClass.Variabs.dt_upper
@@ -90,6 +100,8 @@ class Network_State:
             initial_temperature = BigClass.Sprvsr.initial_T
             initial_resistance = self.R_from_T(BigClass, initial_temperature)
             self.R_in_t = [np.broadcast_to(initial_resistance, BigClass.Strctr.NE).astype(float).copy()]
+        elif BigClass.Variabs.R_update == 'beads':
+            self.R_in_t = [np.full(BigClass.Strctr.NE, BigClass.Variabs.R_min, dtype=float)]
         elif R_vec_i is not None:  # user speficied initial resistances
             if np.size(R_vec_i) != BigClass.Strctr.NE:
                 print('R_vec_i has wrong size, initializing all ones')
@@ -102,8 +114,11 @@ class Network_State:
             else:
                 self.R_in_t = [np.ones(BigClass.Strctr.NE, dtype=float)]
 
-        if add_noise and BigClass.Variabs.R_update != "deltaR_NTC":
+        if add_noise and BigClass.Variabs.R_update not in {"deltaR_NTC", "beads"}:
             self.R_in_t[0] += np.random.normal(loc=0.0, scale=add_noise, size=BigClass.Strctr.NE)
+
+        if BigClass.Variabs.R_update == 'beads':
+            BigClass.Strctr.R_25 = self.R_in_t[0].copy()  # fixed initial-resistance reference for current-controlled BEASTAL
 
         if BigClass.Variabs.R_update == "deltaR_NTC":
             self.T_in_t = [np.asarray(self.T_from_R(BigClass, self.R_in_t[0]), dtype=float).copy()]
@@ -250,10 +265,6 @@ class Network_State:
         if modality == "same_BCs":
             if not hasattr(self, "CstrTuple"):
                 raise ValueError("Cannot re-solve the flow before boundary conditions have been set")
-            self.K_vec = matrix_functions.K_from_R(self.R_in_t[-1])
-            self.p, self.u = solve.solve_flow(BigClass.Strctr, self.CstrTuple, self.K_vec)
-            self.add_thermal_noise(BigClass)
-            return
 
         def source_vector(*node_value_pairs: tuple[NDArray[np.int_], NDArray[np.float_]]) -> NDArray[np.float_]:
             """Assemble prescribed node currents in a vector aligned with the physical nodes."""
@@ -361,21 +372,60 @@ class Network_State:
                 else:
                     nodes_tuple += (BigClass.Strctr.inter_nodes_arr,)
                     nodeData_tuple += (update_values[4],)  # update_values[4] is just the inters
-        else:
+        elif modality != 'same_BCs':
             raise ValueError(f"Unknown modality: {modality}")
 
         # Constraint matrix given constrained nodes and values
         self.CstrTuple: Tuple[NDArray[np.float_], NDArray[np.float_], NDArray[np.float_]]
-        self.CstrTuple = functions.setup_constraints_given_pin(nodes_tuple, nodeData_tuple, BigClass.Strctr.NN, 
-                                                               BigClass.Strctr.EI, BigClass.Strctr.EJ, 
-                                                               node_sources=node_sources)
+        if modality != 'same_BCs':
+            self.CstrTuple = functions.setup_constraints_given_pin(nodes_tuple, nodeData_tuple, BigClass.Strctr.NN,
+                                                                   BigClass.Strctr.EI, BigClass.Strctr.EJ,
+                                                                   node_sources=node_sources)
 
         # R to K
         self.K_vec: NDArray[np.float_]  # type hint conductivities
         self.K_vec = matrix_functions.K_from_R(self.R_in_t[-1])  # calculate conductivities
 
         self.p, self.u = solve.solve_flow(BigClass.Strctr, self.CstrTuple, self.K_vec)
-        if modality != 'measure_test':
+        if BigClass.Variabs.R_update == 'beads':
+            # # CODEX STYLE
+            # Narms = 4 * BigClass.Strctr.net_height * BigClass.Strctr.net_len
+            # u_new = copy.copy(self.u)
+            # for _ in range(8):
+            #     K_vec_effective = copy.copy(self.K_vec)
+            #     K_vec_effective[:Narms] = np.where(u_new[:Narms] > 0, 1/BigClass.Variabs.R_min, self.K_vec[:Narms])
+            #     p_new, u_new = solve.solve_flow(BigClass.Strctr, self.CstrTuple, K_vec_effective)
+            #     K_vec_effective_new = copy.copy(self.K_vec)
+            #     K_vec_effective_new[:Narms] = np.where(u_new[:Narms] > 0, 1/BigClass.Variabs.R_min, self.K_vec[:Narms])
+            #     if np.sum(np.abs(K_vec_effective-K_vec_effective_new)) < 1e-4:
+            #         break
+            # else:
+            #     raise RuntimeError('Bead flow directions did not converge.')
+            
+            # ROIE STYLE
+            u = copy.copy(self.u)
+            for _ in range(8):	 # beads don't move, but effective K depends on flow direction. flow changes due to effective K, so iterate.
+                # create effective conductivities if they are flow dependent
+                K_eff = copy.copy(self.K_vec)
+                K_eff[u>0] = 1/BigClass.Variabs.R_min
+                p_nxt, u_nxt = solve.solve_flow(BigClass.Strctr, self.CstrTuple, K_eff)  # pressure and flow
+
+                # break the loop since no changes will be measured in flow and K at end of next cycle
+                if np.all((u_nxt>0) == (u>0)):
+                    u = copy.copy(u_nxt)
+                    break
+                else:
+                    u = copy.copy(u_nxt)
+
+            # # continue from here
+            self.p, self.u = p_nxt, u_nxt
+
+        else:
+            # self.p, self.u = solve.solve_flow(BigClass.Strctr, self.CstrTuple, self.K_vec)
+            pass  # already solved above
+
+
+        if modality != 'measure_test' and BigClass.Variabs.add_thermal_noise and BigClass.Variabs.R_update != 'beads':
             self.add_thermal_noise(BigClass)
         if modality == 'adjoint':
             self.p_adjoint = self.p.copy()
@@ -404,13 +454,19 @@ class Network_State:
 
     def add_thermal_noise(self, BigClass: "Big_Class") -> None:
         """Add one Johnson-Nyquist draw per edge using its RC cutoff and derive the equivalent voltage noise."""
-        R = np.asarray(self.R_in_t[-1], dtype=float)
+        R = 1/self.K_vec if BigClass.Variabs.R_update == 'beads' else np.asarray(self.R_in_t[-1], dtype=float)
         if BigClass.Variabs.R_update == "deltaR_NTC":
             T = self.T_from_R(BigClass, R)
         else:
             T = np.full(BigClass.Strctr.NE, BigClass.Variabs.T_room, dtype=float)
         self.f_cutoff = 1 / (2 * np.pi * R * BigClass.Variabs.C)
         current_variance = 4 * BigClass.Variabs.k_B * T * self.f_cutoff / R
+        # if BigClass.Variabs.R_update == 'beads':
+        #     Strctr = BigClass.Strctr
+        #     degree = np.bincount(np.r_[Strctr.EI, Strctr.EJ], minlength=Strctr.NN)
+        #     sealed_nodes = (degree == 1) & ~np.any(self.CstrTuple[1], axis=0) & (self.CstrTuple[2][:Strctr.NN, 0] == 0)
+        #     sealed_edges = sealed_nodes[Strctr.EI] | sealed_nodes[Strctr.EJ]
+        #     current_variance[sealed_edges] = 0
         self.thermal_current_noise = np.random.normal(0.0, np.sqrt(current_variance), BigClass.Strctr.NE)
         self.thermal_voltage_noise = self.thermal_current_noise * R
         self.u = np.asarray(self.u, dtype=float).reshape(-1) + self.thermal_current_noise
@@ -431,7 +487,7 @@ class Network_State:
         """
         R_vec: NDArray[np.float_] = self.R_in_t[-1]
         history_length = len(self.R_in_t)
-        delta_p: NDArray[np.float_] = self.u * R_vec
+        delta_p: NDArray[np.float_] = self.u * np.where(self.u > 0, BigClass.Variabs.R_min, R_vec) if BigClass.Variabs.R_update == 'beads' else self.u * R_vec
         # delta_p: NDArray[np.float_] = np.matmul(BigClass.Strctr.DM, BigClass.State.p[:BigClass.Strctr.NN])  # same as u * R_vec
 
         # if hysteretic material - update only if new history. if not hysteretic, update for sure
@@ -530,12 +586,26 @@ class Network_State:
             self.R_in_t.append(R_vec + BigClass.Variabs.gamma * self.u * delta_p * np.sign(delta_p))
         elif BigClass.Variabs.R_update == 'R_propto_Power':  # delta_R propto Power dissipation dp*Q
             self.R_in_t.append(BigClass.Variabs.gamma * self.u * delta_p * np.sign(delta_p))
-        elif BigClass.Strctr.net_type == 'beads':
-            self.R_in_t.append(matrix_functions.ChangeRFromFlow(BigClass, BigClass.Variabs.R_max,
-                                                                BigClass.Variabs.R_min,
-                                                                R_change_scheme='beads_pressure', allowed_cells=[],
-                                                                beta=0.0))
+        elif BigClass.Variabs.R_update == 'beads':
+            # # CODEX
+            # self.R_in_t.append(matrix_functions.move_beads(self.u, R_vec, BigClass.Variabs.p_thresh, BigClass.Variabs.R_max,
+            #                                               BigClass.Variabs.R_min, BigClass.Strctr.net_height * BigClass.Strctr.net_len, R_backg=self.R_backg))
 
+            for _ in range(8):  # l>0 since the balls move, change K matrix which changes flow.
+										 # flow then changes K so need to iterate over l>0.
+                self.solve_flow_given_modality(BigClass, "same_BCs")
+                K_nxt = matrix_functions.ChangeKFromFlow(self.u, BigClass.Variabs.u_thresh, self.K_vec, np.ones(BigClass.Strctr.NE)*1/BigClass.Variabs.R_min,
+                                                         K_max=1/BigClass.Variabs.R_min, K_min=1/BigClass.Variabs.R_max)
+                self.fixAllK(BigClass)
+
+                if np.array_equal(self.K_vec, K_nxt):
+                    break
+                else:
+                    self.K_vec = copy.copy(K_nxt)
+                    # all input and output nodes have no marbles
+            self.R_in_t.append(1/self.K_vec)
+
+        # # continue from here
         if BigClass.Variabs.hysteresis:
             BigClass.State.hysteresis[BigClass.State.hysteresis > BigClass.Variabs.hyst_thresh] = BigClass.Variabs.hyst_thresh
             BigClass.State.hysteresis[BigClass.State.hysteresis < -BigClass.Variabs.hyst_thresh] = -BigClass.Variabs.hyst_thresh
@@ -665,7 +735,7 @@ class Network_State:
         return cost
 
     def calc_Power_norm(self, BigClass: "Big_Class") -> None:
-        self.Power_norm = statistics.power_dissip_norm(self.u, self.R_in_t[-1], self.input_drawn)
+        self.Power_norm = statistics.power_dissip_norm(self.u, 1/self.K_vec if BigClass.Variabs.R_update == 'beads' else self.R_in_t[-1], self.input_drawn)
         self.Power_norm_in_t.append(self.Power_norm)
 
         # print
@@ -792,15 +862,26 @@ class Network_State:
 
     def dKdT_from_R(self, BigClass: "Big_Class", R: Union[float, NDArray[np.float_]],
                     T: Union[float, NDArray[np.float_]],) -> NDArray[np.float_]:
-            """
-            Calculate the NTC resistance derivative with respect to temperature.
-    
-            inputs:
-            R: Resistance value (or array of values)
-            T: Temperature in Kelvin corresponding to the given resistance
-    
-            outputs:
-            dRdT: Rate of change of resistance with respect to temperature
-            """
-            K = 1/R
-            return BigClass.Strctr.B / T**2 * K
+        """
+        Calculate the NTC resistance derivative with respect to temperature.
+
+        inputs:
+        R: Resistance value (or array of values)
+        T: Temperature in Kelvin corresponding to the given resistance
+
+        outputs:
+        dRdT: Rate of change of resistance with respect to temperature
+        """
+        K = 1/R
+        return BigClass.Strctr.B / T**2 * K
+
+    def fixAllK(self, BigClass):
+        bc_nodes_full = [BigClass.Strctr.input_nodes_arr, BigClass.Strctr.output_nodes_arr, BigClass.Strctr.ground_nodes_arr]
+        for i in bc_nodes_full:
+            self.fixK(BigClass, i)
+
+    def fixK(self, BigClass, nodes):
+        length = len(nodes)
+        K_backg = np.ones(BigClass.Strctr.NE) * 1/BigClass.Variabs.R_min
+        for n in nodes.reshape(length):
+            self.K_vec[BigClass.Strctr.EJ == n] = K_backg[BigClass.Strctr.EJ == n]

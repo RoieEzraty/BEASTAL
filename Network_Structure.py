@@ -43,7 +43,7 @@ class Network_Structure:
                                                                add_ground=config.Strctr.add_ground, 
                                                                net_type=config.Strctr.net_type, seed=config.Strctr.rand_seed,
                                                                net_height=config.Strctr.net_height, 
-                                                               net_len=config.Strctr.net_length)
+                                                               net_len=config.Strctr.net_length, input_output_type=config.Strctr.input_output_type)
         self.input_nodes_arr: NDArray[np.int_] = nodes[0]
         self.extraInput_nodes_arr: NDArray[np.int_] = nodes[1]
         self.inter_nodes_arr: NDArray[np.int_] = nodes[2]
@@ -94,7 +94,7 @@ class Network_Structure:
             self.EI, self.EJ, self.EIEJ_plots, self.DM, self.NE, self.NN = matrix_functions.build_incidence_square(self, in_to_g)
         elif incidence_type == 'beads':
             print('building network for beads')
-            self.EI, self.EJ, self.EIEJ_plots, self.DM, self.NE, self.NN = matrix_functions.build_incidence_beads(self, in_to_g)
+            self.EI, self.EJ, self.EIEJ_plots, self.DM, self.NE, self.NN = matrix_functions.build_incidence_beads(self)
         else:
             raise ValueError(f"Unknown network type: {incidence_type}")
 

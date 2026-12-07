@@ -148,6 +148,24 @@ def dK(R_in_t: list[NDArray[np.float_]]) -> NDArray[np.float_]:
     return 1/R_in_t[-1]-1/R_in_t[-2]
 
 
+def p_mat(NGrid, p):
+    """
+    p_mat calculates the average p in each cell from State.p 1D array from nodes sorted as in Roie's network design.
+
+    inputs:
+    p     - 1D array [NN+constaints, ] of hydrostatic pressure values
+    NGrid - int, # cells in each row (and col) of network
+
+    outputs:
+    p_mat - 2D array [NGrid, NGrid] pressure in each cell as matrix
+    """
+    p_mat = np.zeros([NGrid*NGrid, ])  # initialize array 2D value of velocity at every cell
+    for i in range(NGrid*NGrid):
+        p_mat[i] = np.mean(p[5*i:5*(i+1)])
+    p_mat = np.reshape(p_mat, [NGrid, NGrid])  # reshape as net
+    return p_mat
+
+
 # # NOT IN USE
 
 

@@ -43,8 +43,9 @@ plt.rcParams['legend.loc'] = 'best'
 
 # # The functions
 
-def plot_importants(BigClass: "Big_Class", include_network: Optional[bool] = False, node_labels: bool = False, save: bool = False, name: Optional[str] = None,
-                    log_R: bool = False, include_GD_comparison: bool = False, include_Q_comparison: bool = False) -> None:
+def plot_importants(BigClass: "Big_Class", include_network: Optional[bool] = False, node_labels: bool = False, save: bool = False,
+                    name: Optional[str] = None, log_R: bool = False, include_GD_comparison: bool = False, show_shaded: bool = True,
+                    include_Q_comparison: bool = False, include_p: bool = False) -> None:
     """
     one plot with up to 6 subfigures of
     1) mean absolute value of loss in time
@@ -77,6 +78,13 @@ def plot_importants(BigClass: "Big_Class", include_network: Optional[bool] = Fal
     colors_lst, red, cmap = colors.color_scheme()
     plt.rcParams['axes.prop_cycle'] = plt.cycler('color', colors_lst)
 
+    if show_shaded:
+        alpha_direct = 0.5
+        alpha_mean = 1.0
+    else:
+        alpha_direct = 1.0
+        alpha_mean = 0.0
+
     legend2 = []
     if Nout == 1:
         legend2.append(r'$y\,\mathrm{update}$')
@@ -101,23 +109,26 @@ def plot_importants(BigClass: "Big_Class", include_network: Optional[bool] = Fal
         if update_t % len(BigClass.Sprvsr.dataset) == 0 and update_t != 0 and BigClass.Sprvsr.task_type != 'Regression':
             ax1.axvline(x=update_t, color='red', linestyle='--', linewidth=1)
     loss_over_batch = BigClass.Sprvsr.loss_scalar_in_t_over_batch[:t]
-    ax1.plot(loss_over_batch, color=colors_lst[0], alpha=0.5)
+    ax1.plot(loss_over_batch, color=colors_lst[0], alpha=alpha_direct)
+
     movmean_loss_t = statistics.mov_ave(loss_over_batch, 16)
-    ax1.plot(np.arange(15, 15+len(movmean_loss_t)), np.abs(movmean_loss_t), color=colors_lst[0])
+    ax1.plot(np.arange(15, 15+len(movmean_loss_t)), np.abs(movmean_loss_t), color=colors_lst[0], alpha=alpha_mean)
     ax1.set_yscale('log')
     ax1.set_ylim(5e-4, 50)
     ax1.set_title(r'$\|\mathcal{L}\|$')
     ax1.set_xlabel('t')
 
     # Update modality
-    update_lines = ax2.plot(BigClass.Sprvsr.output_update_in_t[1:], color=colors_lst[2], alpha=0.5)
-    update_lines += ax2.plot(BigClass.Sprvsr.input_update_in_t[1:], color=colors_lst[1], alpha=0.5)
+    update_lines = ax2.plot(BigClass.Sprvsr.output_update_in_t[1:], color=colors_lst[2], alpha=alpha_direct)
+    update_lines += ax2.plot(BigClass.Sprvsr.input_update_in_t[1:], color=colors_lst[1], alpha=alpha_direct)
     if BigClass.Sprvsr.access_interNodes:
         ax2.plot(BigClass.Sprvsr.inter_update_in_t[1:])
     for line in update_lines:
         if len(line.get_ydata()) >= 16:
             movmean_update = statistics.mov_ave(line.get_ydata(), 16)
-            ax2.plot(np.arange(15, 15+len(movmean_update)), movmean_update, color=line.get_color())
+            ax2.plot(np.arange(15, 15+len(movmean_update)), movmean_update, color=line.get_color(), alpha=alpha_mean)
+
+
     update_quantity = 'current' if BigClass.Sprvsr.control == "current" else 'pressure'
     ax2.set_title(f'"Update" modality {update_quantity}')
     ax2.set_xlabel('t')
@@ -138,14 +149,8 @@ def plot_importants(BigClass: "Big_Class", include_network: Optional[bool] = Fal
     # Network structure
     if include_network:
         if BigClass.NET.NET is not None and ax4 is not None:
-            plotNetStructure(NET=BigClass.NET.NET,
-                             BigClass=BigClass,
-                             pos_lattice=BigClass.NET.pos_lattice,
-                             node_labels=node_labels,
-                             R_reordered=BigClass.NET.R_reordered,
-                             u_reordered=BigClass.NET.u_reordered,
-                             ax=ax4,  # Pass the subplot axis
-                             show=False)
+            plotNetStructure(NET=BigClass.NET.NET, BigClass=BigClass, pos_lattice=BigClass.NET.pos_lattice, node_labels=node_labels,
+                             R_reordered=BigClass.NET.R_reordered, u_reordered=BigClass.NET.u_reordered, include_p=include_p, ax=ax4, show=False)
         else:
             print('no NET assigned in input')
 
@@ -174,15 +179,13 @@ def plot_importants(BigClass: "Big_Class", include_network: Optional[bool] = Fal
     plt.show()
 
 
-def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class",
-                     pos_lattice: Dict[Any, Tuple[float, float]], node_labels: bool = False,
-                     R_reordered: NDArray[np.float_] = np.array([]),
-                     u_reordered: NDArray[np.float_] = np.array([]),
-                     p_reordered: NDArray[np.float_] = np.array([]), ax: Optional[plt.Axes] = None,
-                     add_ground: bool = True, show: bool = True) -> None:
+def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class", pos_lattice: Dict[Any, Tuple[float, float]], 
+                     node_labels: bool = False, R_reordered: NDArray[np.float_] = np.array([]),
+                     u_reordered: NDArray[np.float_] = np.array([]), p_reordered: NDArray[np.float_] = np.array([]), 
+                     include_p: bool = False, ax: Optional[plt.Axes] = None, add_ground: bool = True, show: bool = True) -> None:
     """
     Plots the structure (nodes and edges) of networkx NET
-    Arrows represent flow direction, arrow width = flow magnitude, color = relative R (minimum to maximum spans the colormap).
+    Edges have no arrowheads; color = relative R (minimum to maximum spans the colormap).
 
     input:
     NET         - networkx net of nodes and edges
@@ -190,7 +193,7 @@ def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class",
     pos_lattice - dict of positions of nodes from NET.nodes
     node_labels - boolean, show node number in plot or not
     R_reordered - resistances scaled to [0, 1] within this network for edge colors; equal values use the midpoint
-    u_reordered - array of values used to determine edge widths and flow direction
+    u_reordered - array of flow values used to determine edge widths
     p_reordered - array of values used to determine node colors
     ax          - optional axes on which to draw the network
     add_ground  - boolean of whether to add a symbol at each ground node
@@ -208,13 +211,11 @@ def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class",
     else:
         edge_colors = [colors_lst[0] for _ in range(len(NET.edges))]
 
-    # Determine edge widths and directions from flow u
+    # Determine edge widths from flow magnitude
     if u_reordered.size > 0:
         edge_widths = 3 * np.abs(u_reordered)/np.max(np.abs(u_reordered))  # Widths based on absolute flow
-        edge_directions = [1 if flow > 0 else -1 for flow in u_reordered]  # Positive or negative flow
     else:
         edge_widths = [1.0 for _ in range(len(NET.edges))]
-        edge_directions = [1 for _ in range(len(NET.edges))]  # Default all positive
 
     # Determine node colors from pressure p
     if p_reordered.size > 0:
@@ -237,9 +238,21 @@ def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class",
     if ax is None:
         ax = plt.gca()
 
+    if BigClass.Strctr.net_type == 'beads' and include_p:
+        p_mat = statistics.p_mat(BigClass.Strctr.net_height, BigClass.State.p_in_t[-1])
+        figsizeX = 50*np.shape(p_mat)[0]
+        figsizeY = 50*np.shape(p_mat)[1]
+        X = np.arange(0, figsizeX, 50)
+        Y = np.arange(0, figsizeY, 50)
+        X, Y = np.meshgrid(X, Y)
+        ax.contourf(X, Y, p_mat, cmap=cmap, linewidth=0, antialiased=False)
+
+    node_size = 20 if BigClass.Strctr.net_type == 'beads' else 400
+    terminal_nodes = set(np.concatenate((BigClass.Strctr.input_nodes_arr, BigClass.Strctr.output_nodes_arr, BigClass.Strctr.ground_nodes_arr)))
+    node_sizes = [node_size * (4 if node in terminal_nodes else 0.66) for node in NET.nodes]
     nx.draw_networkx(NET, pos=pos_lattice, edge_color=edge_colors,
-                     node_color=node_colors, with_labels=False, arrows=True, font_color='white',
-                     font_size=14, width=2, node_size=400, ax=ax)
+                     node_color=node_colors, with_labels=False, arrows=False, font_color='white',
+                     font_size=14, width=2, node_size=node_sizes, ax=ax)
 
     # Draw labels (if enabled)
     if node_labels:

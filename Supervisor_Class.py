@@ -99,8 +99,8 @@ class Supervisor:
         self.create_dataset_and_targets(config, Strctr, Variabs)
         self.create_noise_for_extras(Strctr, Variabs)
 
-    def reset_training_history(self, Strctr: "Network_Structure") -> None:
-        """Reset the task-related histories and update-modality values."""
+    def reset_training_history(self, Strctr: "Network_Structure", Strctr_FC: Optional["Network_Structure"] = None) -> None:
+        """Reset physical-node histories, with optional FC-edge gradient storage for bead pressure control."""
         self.input_drawn_in_t: List[NDArray[np.float_]] = []
         self.extraInput_in_t: List[NDArray[np.float_]] = []
         self.desired_in_t: List[NDArray[np.float_]] = []
@@ -114,10 +114,11 @@ class Supervisor:
         self.output_update_in_t: List[NDArray[np.float_]] = [0.5 * np.ones(Strctr.Nout)]
         self.extraOutput_update_in_t: List[NDArray[np.float_]] = [0.5 * np.ones(Strctr.extraNout)]
         self.adjoint_output: NDArray[np.float_] = np.zeros(Strctr.Nout, dtype=float)
-        self.grad_loss_vec_in_t: NDArray[np.float_] = np.zeros((self.iterations*self.batch_size, Strctr.NE), dtype=float)
-        self.grad_loss_vec_norm_in_t: NDArray[np.float_] = np.zeros((self.iterations*self.batch_size, Strctr.NE), dtype=float)
-        self.grad_loss_over_batch: NDArray[np.float_] = np.zeros(Strctr.NE, dtype=float)
-        self.grad_loss_over_batch_norm: NDArray[np.float_] = np.zeros(Strctr.NE, dtype=float)
+        gradient_edges = Strctr.NE if Strctr_FC is None else Strctr_FC.NE
+        self.grad_loss_vec_in_t: NDArray[np.float_] = np.zeros((self.iterations*self.batch_size, gradient_edges), dtype=float)
+        self.grad_loss_vec_norm_in_t: NDArray[np.float_] = np.zeros((self.iterations*self.batch_size, gradient_edges), dtype=float)
+        self.grad_loss_over_batch: NDArray[np.float_] = np.zeros(gradient_edges, dtype=float)
+        self.grad_loss_over_batch_norm: NDArray[np.float_] = np.zeros(gradient_edges, dtype=float)
         self.update_vec: NDArray[np.float_] = np.zeros(Strctr.NN, dtype=float)
         self.update_source_vec: NDArray[np.float_] = np.zeros(Strctr.NN, dtype=float)
         self.update_vec_in_t: NDArray[np.float_] = np.zeros((self.iterations, Strctr.NN), dtype=float)
@@ -480,7 +481,7 @@ class Supervisor:
         elif R_update in ['R_propto_dp', 'R_propto_Q', 'R_propto_sqrt_dp', 'R_propto_Power', 'R_propto_Q_exp']:
             self.input_update_nxt = input_update + delta
         elif R_update == 'beads':
-            self.input_update_nxt = input_update + self.alpha * np.mean(np.abs(loss[0]))
+            self.input_update_nxt = delta if uses_update_vec else input_update + self.alpha * np.mean(np.abs(loss[0]))
         elif R_update in ['deltaR_propto_dp', 'deltaR_propto_Q', 'deltaR_propto_Power', 'deltaR_NTC', 'deltaR_propto_dp_nonlin',
                           'deltaR_propto_dp_decay', 'deltaR_propto_dp_nonlin_decay']:
             self.input_update_nxt = delta
@@ -586,7 +587,7 @@ class Supervisor:
         elif R_update in ['R_propto_dp', 'R_propto_Q', 'R_propto_sqrt_dp', 'R_propto_Power', 'R_propto_Q_exp']:
             self.output_update_nxt = output_update + delta
         elif R_update == 'beads':
-            self.output_update_nxt = output_update + self.alpha * np.mean(loss[0])
+            self.output_update_nxt = delta if uses_update_vec else output_update + self.alpha * np.mean(loss[0])
         elif R_update in ['deltaR_propto_dp', 'deltaR_propto_Q', 'deltaR_propto_Power', 'deltaR_propto_dp_nonlin', 'deltaR_NTC',
                           'deltaR_propto_dp_decay', 'deltaR_propto_dp_nonlin_decay']:
             self.output_update_nxt = delta
@@ -637,14 +638,21 @@ class Supervisor:
         ground_nodes = copy.copy(Strctr.ground_nodes_arr)
         if self.training_scheme in {'BEASTAL', 'BEASTAL_NTC', 'partial_loss_NTC', 'PIECETAL_NTC', 'Adjoint_current_noIn', 
                                     'Adjoint_pressure_noIn', 'Adjoint_pressure', 'DFA'}:  # edge-gradient-based update vectors
-            Strctr = BigClass.Strctr_fict if self.control == "pressure" and BigClass.Strctr.Ninter > 0 else BigClass.Strctr
+            Strctr = BigClass.Strctr_fict if self.control == "pressure" and (BigClass.Strctr.Ninter > 0 or BigClass.Strctr.net_type == 'beads') else BigClass.Strctr
             grad_loss_over_batch = self.grad_loss_over_batch
             grad_loss_over_batch_norm = self.grad_loss_over_batch_norm
             if self.training_scheme == 'BEASTAL':
                 desired_edge_update = -self.alpha * (grad_loss_over_batch_norm if self.normalize_loss else grad_loss_over_batch)
                 if self.control == "pressure":
                     update_vec = np.matmul(Strctr.DM_dagger, desired_edge_update)
-                    if BigClass.Strctr.Ninter > 0:
+                    if BigClass.Strctr.net_type == 'beads':
+                        terminal_nodes = np.concatenate((in_nodes, out_nodes, ground_nodes))
+                        terminal_update = update_vec.copy()
+                        if ground_nodes.size:
+                            terminal_update -= terminal_update[Strctr.ground_nodes_arr[0]]
+                        update_vec = np.zeros(BigClass.Strctr.NN)
+                        update_vec[terminal_nodes] = terminal_update
+                    elif BigClass.Strctr.Ninter > 0:
                         for idx in BigClass.Strctr.inter_nodes_arr:
                             update_vec = np.insert(update_vec, idx, 0)
                 else:
@@ -816,8 +824,10 @@ class Supervisor:
             else:  # grad_desc_use == 'R'
                 _, grad_loss_vec = State.dR_grad_desc(Strctr, BigClass.Variabs.dR_step, desired, func='MSE')
         elif self.control == "pressure":
-            Strctr = BigClass.Strctr_fict if BigClass.Strctr.Ninter > 0 else BigClass.Strctr
+            Strctr = BigClass.Strctr_fict if BigClass.Strctr.Ninter > 0 or BigClass.Strctr.net_type == 'beads' else BigClass.Strctr
             p = np.concatenate([State.p[in_nodes], State.p[out_nodes], State.p[ground_nodes]])
+            if BigClass.Strctr.net_type == 'beads':
+                out_nodes = Strctr.output_nodes_arr
             grad_loss_vec = matrix_functions.grad_loss_FC(Strctr.NE, p, Strctr.DM, out_nodes, Strctr.ground_nodes_arr, self.loss)
         else:  # current controlled
             Strctr = BigClass.Strctr  # BEASTAL
