@@ -587,10 +587,11 @@ class Network_State:
         elif BigClass.Variabs.R_update == 'R_propto_Power':  # delta_R propto Power dissipation dp*Q
             self.R_in_t.append(BigClass.Variabs.gamma * self.u * delta_p * np.sign(delta_p))
         elif BigClass.Variabs.R_update == 'beads':
-            # # CODEX
+            # # CODEX STYLE
             # self.R_in_t.append(matrix_functions.move_beads(self.u, R_vec, BigClass.Variabs.p_thresh, BigClass.Variabs.R_max,
             #                                               BigClass.Variabs.R_min, BigClass.Strctr.net_height * BigClass.Strctr.net_len, R_backg=self.R_backg))
 
+            # ROIE STYLE
             for _ in range(8):  # l>0 since the balls move, change K matrix which changes flow.
 										 # flow then changes K so need to iterate over l>0.
                 self.solve_flow_given_modality(BigClass, "same_BCs")

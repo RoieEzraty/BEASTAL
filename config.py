@@ -34,8 +34,8 @@ class StructureConfig:
     # net_type: str = "PC"
     net_height: int = 9
     net_length: int = 9
-    Nin: int = 1
-    Nout: int = 2
+    Nin: int = 2
+    Nout: int = 1
     Ninter: int = 0
     in_nodes: NDArray[np.int_] = field(default_factory=lambda: np.array([], dtype=np.int_))
     out_nodes: NDArray[np.int_] = field(default_factory=lambda: np.array([], dtype=np.int_))
@@ -139,7 +139,7 @@ class SupervisorConfig:
     # training_scheme: str = "Adjoint_current_noIn"
     # training_scheme: str = "Adjoint_pressure"
     batch_size: int = 1
-    iterations: int = 8  # training steps
+    iterations: int = 12  # training steps
 
     # CHEATINGS
     cheat_know_R_in_evolution: bool = False  # FALSE for BEASTAL, TRUE for grad_desc
@@ -168,7 +168,7 @@ class SupervisorConfig:
                     alpha = 1.0 * 1000.0**2
                 else:  # GRAD_DESC_USE == "K"
                     # # ROIE GET BACK TO 0.8/1000
-                    alpha = 1.0 / 1000
+                    alpha = 0.8 / 1000
                     # alpha = 0.1 / 1000
                     # alpha = 20.0 / 1000
                     # alpha = 0.02  # deltaR_NTC

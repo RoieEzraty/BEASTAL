@@ -202,9 +202,7 @@ class Supervisor:
         if self.task_type == "Regression":
             np.random.seed(random_state)
             self.dataset_alternating = np.eye(Strctr.Nin)
-            if Variabs.R_update == "beads":
-                self.dataset = np.ones((self.iterations*self.batch_size, Strctr.Nin))
-            elif self.dataset_type == "alternating ones":
+            if self.dataset_type == "alternating ones":
                 self.dataset = np.tile(self.dataset_alternating, (int(self.iterations*self.batch_size / Strctr.Nin), 1))
             else:
                 self.dataset = np.random.uniform(0.0, 2.0, size=(self.iterations*self.batch_size, Strctr.Nin))
