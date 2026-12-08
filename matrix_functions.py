@@ -47,7 +47,7 @@ def build_input_output_and_ground(Nin: int, Nout: int, in_nodes: NDArray[np.int_
     extranNin  - int, number of extra input nodes (of which loss is not calculated)
     Ninter     - int, number of nodes that are between input and output, floating
     extraNout  - int, number of extra output nodes (of which loss is not calculated)
-    input_output_type - beads terminal placement: "corners" (one cell inset) or seeded "random" cell centers
+    input_output_type - beads terminal placement: "corners" (inset corners for Nin+Nout <= 3, otherwise inputs left, outputs middle, ground right) or seeded "random" cell centers
 
     outputs:
     input_nodes_arr  - array of all input nodes in task
@@ -94,7 +94,26 @@ def build_input_output_and_ground(Nin: int, Nout: int, in_nodes: NDArray[np.int_
         else:  # don't add a ground node where p=0
             ground_nodes_arr = array([], dtype=np.int_)
     elif net_type == "beads":
-        if input_output_type == "corners":
+        if input_output_type == "corners" and Nin + Nout > 3:
+            col = min(1, (net_len - 3) // 2)
+            middle_col = (net_len - 1) // 2
+            excluded = np.concatenate((in_nodes, out_nodes))
+            layers = []
+            for count, column in ((extraNin + (0 if in_nodes.size else Nin), col), (Ninter, (col + middle_col) // 2),
+                                  (extraNout + (0 if out_nodes.size else Nout), middle_col), (int(add_ground), net_len - col - 1)):
+                candidates = 5 * (np.arange(net_height) * net_len + column) + 4
+                candidates = candidates[~np.isin(candidates, excluded)]
+                if count > candidates.size:
+                    raise ValueError(f'Bead terminal column {column} has {candidates.size} available cells for {count} terminals; increase the grid height.')
+                inset_candidates = candidates[(candidates // 5 // net_len > 0) & (candidates // 5 // net_len < net_height - 1)]
+                if count <= inset_candidates.size:
+                    candidates = inset_candidates
+                indices = np.array([(candidates.size - 1) // 2]) if count == 1 else np.linspace(0, candidates.size - 1, count).round().astype(int)
+                layer = candidates[indices]
+                layers.append(layer)
+                excluded = np.concatenate((excluded, layer))
+            pool = np.concatenate(layers)
+        elif input_output_type == "corners":
             if Nin + extraNin + Ninter + Nout + extraNout + int(add_ground) > 4:
                 raise ValueError('Bead corners support at most four terminals; use input_output_type="random" for more.')
             row, col = min(1, (net_height - 1) // 2), min(1, (net_len - 1) // 2)

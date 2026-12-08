@@ -240,6 +240,7 @@ def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class", pos_lattice: Dict[A
 
     if BigClass.Strctr.net_type == 'beads' and include_p:
         p_mat = statistics.p_mat(BigClass.Strctr.net_height, BigClass.State.p_in_t[-1])
+        # p_mat = statistics.p_mat(BigClass.Strctr.net_height, BigClass.State.p)
         figsizeX = 50*np.shape(p_mat)[0]
         figsizeY = 50*np.shape(p_mat)[1]
         X = np.arange(0, figsizeX, 50)
@@ -247,12 +248,13 @@ def plotNetStructure(NET: nx.DiGraph, BigClass: "Big_Class", pos_lattice: Dict[A
         X, Y = np.meshgrid(X, Y)
         ax.contourf(X, Y, p_mat, cmap=cmap, linewidth=0, antialiased=False)
 
-    node_size = 20 if BigClass.Strctr.net_type == 'beads' else 400
+    node_size = 120 / BigClass.Strctr.net_height if BigClass.Strctr.net_type == 'beads' else 400
+    edge_width = 50 / BigClass.Strctr.net_height if BigClass.Strctr.net_type == 'beads' else 2
     terminal_nodes = set(np.concatenate((BigClass.Strctr.input_nodes_arr, BigClass.Strctr.output_nodes_arr, BigClass.Strctr.ground_nodes_arr)))
-    node_sizes = [node_size * (4 if node in terminal_nodes else 0.66) for node in NET.nodes]
+    node_sizes = [node_size * (8.5 if node in terminal_nodes else 0.66) for node in NET.nodes]
     nx.draw_networkx(NET, pos=pos_lattice, edge_color=edge_colors,
                      node_color=node_colors, with_labels=False, arrows=False, font_color='white',
-                     font_size=14, width=2, node_size=node_sizes, ax=ax)
+                     font_size=14, width=edge_width, node_size=node_sizes, ax=ax)
 
     # Draw labels (if enabled)
     if node_labels:

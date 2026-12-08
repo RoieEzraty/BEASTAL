@@ -32,17 +32,17 @@ class StructureConfig:
     # net_type: str = "FC"
     net_type: str = "beads"
     # net_type: str = "PC"
-    net_height: int = 9
-    net_length: int = 9
+    net_height: int = 12
+    net_length: int = 12
     Nin: int = 2
-    Nout: int = 1
+    Nout: int = 3
     Ninter: int = 0
     in_nodes: NDArray[np.int_] = field(default_factory=lambda: np.array([], dtype=np.int_))
     out_nodes: NDArray[np.int_] = field(default_factory=lambda: np.array([], dtype=np.int_))
     add_ground: bool = True
     frozen_ground: bool = False
     rand_seed: int = 35
-    input_output_type: str = "corners"  # beads: "corners" or "random" cell-center terminals
+    input_output_type: str = "corners"  # beads: inset corners for Nin+Nout <= 3, otherwise inputs left, outputs middle, ground right; or "random"
 
 # -----------------------------
 # User Variables
@@ -139,7 +139,7 @@ class SupervisorConfig:
     # training_scheme: str = "Adjoint_current_noIn"
     # training_scheme: str = "Adjoint_pressure"
     batch_size: int = 1
-    iterations: int = 12  # training steps
+    iterations: int = 20  # training steps
 
     # CHEATINGS
     cheat_know_R_in_evolution: bool = False  # FALSE for BEASTAL, TRUE for grad_desc
@@ -168,7 +168,7 @@ class SupervisorConfig:
                     alpha = 1.0 * 1000.0**2
                 else:  # GRAD_DESC_USE == "K"
                     # # ROIE GET BACK TO 0.8/1000
-                    alpha = 0.8 / 1000
+                    alpha = 1.0 / 1000
                     # alpha = 0.1 / 1000
                     # alpha = 20.0 / 1000
                     # alpha = 0.02  # deltaR_NTC
@@ -180,7 +180,7 @@ class SupervisorConfig:
         if control == "current":
             alpha: float = 1.0  # deltaR_propto_deltap
         else:
-            alpha: float = 0.75  # deltaR_propto_deltap
+            alpha: float = 0.65  # deltaR_propto_deltap
     elif training_scheme == "Adjoint_current_noIn":
         alpha: float = 0.08   # Adjoint
     
@@ -220,10 +220,10 @@ class SupervisorConfig:
     M_type: str = "random"  # "random" or "teacher_net"; explicit M_values override this choice
     # # ROIE GET BACK TO TEACHER
     # M_type: str = "teacher_net"  # "random" or "teacher_net"; explicit M_values override this choice
-    # M_values: NDArray[np.float_] | None = None
-    M_values: NDArray[np.float_] | None = field(default_factory=lambda: np.array([0.3, 0.6]))
-    normalize_M: bool = False
-    # normalize_M: bool = True
+    M_values: NDArray[np.float_] | None = None
+    # M_values: NDArray[np.float_] | None = field(default_factory=lambda: np.array([0.1, 0.5]))
+    # normalize_M: bool = False
+    normalize_M: bool = True
     normalize: float = 0.75
     # normalize: float = 1-1/6
     random_state_M: int = 45
