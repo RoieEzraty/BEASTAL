@@ -12,10 +12,10 @@ from numpy.typing import NDArray
 # Relevant to all
 # -----------------------------
 
-# R_UPDATE = "deltaR_NTC"
+R_UPDATE = "deltaR_NTC"
 # R_UPDATE = "deltaR_propto_dp_nonlin"
 # R_UPDATE = "deltaR_propto_dp"
-R_UPDATE = "beads"
+# R_UPDATE = "beads"
 # R_UPDATE = "grad_desc"
 
 GRAD_DESC_USE: str = 'K'  # caluclate GD through conductances K
@@ -29,13 +29,13 @@ GRAD_DESC_USE: str = 'K'  # caluclate GD through conductances K
 class StructureConfig:
     """Network topology and boundary-node configuration."""
 
-    # net_type: str = "FC"
-    net_type: str = "beads"
+    net_type: str = "FC"
+    # net_type: str = "beads"
     # net_type: str = "PC"
     net_height: int = 12
     net_length: int = 12
-    Nin: int = 2
-    Nout: int = 3
+    Nin: int = 8
+    Nout: int = 8
     Ninter: int = 0
     in_nodes: NDArray[np.int_] = field(default_factory=lambda: np.array([], dtype=np.int_))
     out_nodes: NDArray[np.int_] = field(default_factory=lambda: np.array([], dtype=np.int_))
@@ -114,11 +114,11 @@ class NetworkxNetConfig:
 class SupervisorConfig:
     """Dataset and training-loop configuration."""
 
-    # control: str = "current"  # "pressure" or "current" controlled
-    control: str = "pressure"  # "pressure" or "current" controlled
+    control: str = "current"  # "pressure" or "current" controlled
+    # control: str = "pressure"  # "pressure" or "current" controlled
     task_type: str = "Regression"
-    dataset_type: str = "alternating ones"
-    # dataset_type: str = "random uniform"
+    # dataset_type: str = "alternating ones"
+    dataset_type: str = "random uniform"
     if R_UPDATE == "deltaR_NTC":
         if control == "pressure":
             # training_scheme: str = "BEASTAL_NTC"
@@ -139,7 +139,7 @@ class SupervisorConfig:
     # training_scheme: str = "Adjoint_current_noIn"
     # training_scheme: str = "Adjoint_pressure"
     batch_size: int = 1
-    iterations: int = 20  # training steps
+    iterations: int = 2500  # training steps
 
     # CHEATINGS
     cheat_know_R_in_evolution: bool = False  # FALSE for BEASTAL, TRUE for grad_desc
@@ -168,10 +168,8 @@ class SupervisorConfig:
                     alpha = 1.0 * 1000.0**2
                 else:  # GRAD_DESC_USE == "K"
                     # # ROIE GET BACK TO 0.8/1000
-                    alpha = 1.0 / 1000
-                    # alpha = 0.1 / 1000
-                    # alpha = 20.0 / 1000
-                    # alpha = 0.02  # deltaR_NTC
+                    # alpha = 1.0 / 1000
+                    alpha = 2.0 / 1000
         beta = 0  # added inside the update rule for constant shift
         # initial_T = 1.00 * VariablesConfig.T_room + 50
         # initial_T = 1.00 * VariablesConfig.T_room + 0
@@ -195,18 +193,19 @@ class SupervisorConfig:
     #     "deltaR_propto_dp_nonlin",
     #     "deltaR_propto_dp_nonlin_decay",
     # }
-    # normalize_loss = True
-    normalize_loss = False
+    normalize_loss = True
+    # normalize_loss = False
     supress_prints: bool = True
     measure_accuracy_every: int = 15
-    # anneal_alpha: bool = True
-    anneal_alpha: bool = False
+    anneal_alpha: bool = True
+    # anneal_alpha: bool = False
     anneal_dt: bool = False
     # anneal_dt: bool = True
     # anneal_stay_sample: bool = True
     anneal_stay_sample: bool = False
-    # T_annealing: float = 0.75
-    T_annealing: float = 0.095
+    T_annealing: float = 0.75
+    # T_annealing: float = 0.095
+    # T_annealing: float = 0.1
     include_Power: bool = False
     access_interNodes: bool = False
     noise_to_extra: bool = False
@@ -217,9 +216,9 @@ class SupervisorConfig:
     plot_every: int = calculate_every
 
     # M_values: NDArray[np.float_] = field(default_factory=lambda: np.array([2 / 4, 1 / 4, 0.1, 0.35, 0.75, 0.04]))
-    M_type: str = "random"  # "random" or "teacher_net"; explicit M_values override this choice
+    # M_type: str = "random"  # "random" or "teacher_net"; explicit M_values override this choice
     # # ROIE GET BACK TO TEACHER
-    # M_type: str = "teacher_net"  # "random" or "teacher_net"; explicit M_values override this choice
+    M_type: str = "teacher_net"  # "random" or "teacher_net"; explicit M_values override this choice
     M_values: NDArray[np.float_] | None = None
     # M_values: NDArray[np.float_] | None = field(default_factory=lambda: np.array([0.1, 0.5]))
     # normalize_M: bool = False

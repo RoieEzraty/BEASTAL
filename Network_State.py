@@ -45,7 +45,8 @@ class Network_State:
         # "measurement" modality
         self.inter_in_t: List[NDArray[np.float_]] = []  # pressure at intermediate nodes (not input/output) in time
         self.output_in_t: List[NDArray[np.float_]] = []  # pressure at outputs in time
-        self.p_in_t: List[NDArray[np.float_]] = []  # measured pressures on all physical nodes in time
+        self.p_in_t: List[NDArray[np.float_]] = []  # measured pressures on all physical nodes in time during measurement modality
+        self.p_update_in_t: List[NDArray[np.float_]] = []  # "" during update modality
         self.extraOutput_in_t: List[NDArray[np.float_]] = []  # pressure at additional outputs, loss not calculated
         self.T_in_t: List[NDArray[np.float_]] = []  # NTC edge temperatures in time
 
@@ -451,6 +452,8 @@ class Network_State:
                 self.p_in_t.append(copy.copy(self.p[:BigClass.Strctr.NN].ravel()))
                 self.extraOutput_in_t.append(self.extraOutput)
                 self.inter_in_t.append(self.inter)
+        elif modality == 'update':
+            self.p_update_in_t.append(copy.copy(self.p[:BigClass.Strctr.NN].ravel()))
 
     def add_thermal_noise(self, BigClass: "Big_Class") -> None:
         """Add one Johnson-Nyquist draw per edge using its RC cutoff and derive the equivalent voltage noise."""

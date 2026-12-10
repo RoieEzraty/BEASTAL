@@ -89,10 +89,14 @@ class Supervisor:
         self.means: NDArray[np.float_]
 
         if self.control == "current" and self.cap_Q and Variabs.R_update in {"deltaR_NTC", "grad_desc"}:
-            R_at_T_max = Strctr.R_25 * np.exp(Strctr.B * (1/self.T_max - 1/Variabs.T_room))
-            Q_sqrd_max = Strctr.G_T * (self.T_max - Variabs.T_room) / R_at_T_max
-            self.Q_max_per_edge: NDArray[np.float_] = np.asarray(np.sqrt(Q_sqrd_max), dtype=float)
-            self.Q_max: float = float(np.min(self.Q_max_per_edge))
+            # # ROIE GET BACK TO through T
+            # R_at_T_max = Strctr.R_25 * np.exp(Strctr.B * (1/self.T_max - 1/Variabs.T_room))
+            # Q_sqrd_max = Strctr.G_T * (self.T_max - Variabs.T_room) / R_at_T_max
+            # self.Q_max_per_edge: NDArray[np.float_] = np.asarray(np.sqrt(Q_sqrd_max), dtype=float)
+            # self.Q_max_per_edge: NDArray[np.float_] = 100e-3*np.asarray(Strctr.G_T, dtype=float)
+            self.Q_max: float = 0.07
+            
+            
 
         self.assign_alpha(Sprvsr.alpha, Variabs)
         self.assign_M(config, Strctr, Variabs)
